@@ -1,0 +1,92 @@
+package com.pocketmedia.tool
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.drawToBitmap
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val image = rule.runOnIdle { rule.activity.window.decorView.drawToBitmap() }
+        val dir = File("build/previews").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test
+    fun updateFeed() {
+        fun release(tag: String, apk: String) =
+            org.json
+                .JSONObject()
+                .put("tag_name", tag)
+                .put(
+                    "assets",
+                    org.json
+                        .JSONArray()
+                        .put(org.json.JSONObject().put("name", apk).put("size", 23456)),
+                )
+        val stable = release("v2.0.1", "PocketMediaTool-v2.0.1.apk")
+        org.junit.Assert.assertEquals("v2.0.1", com.pocketmedia.tool.engine.releaseTag(stable))
+        org.junit.Assert.assertNull(
+            com.pocketmedia.tool.engine.releaseTag(stable.put("prerelease", true))
+        )
+        org.junit.Assert.assertNull(
+            com.pocketmedia.tool.engine.releaseTag(release("latest", "old.apk"))
+        )
+        org.junit.Assert.assertNull(
+            com.pocketmedia.tool.engine.releaseTag(release("v2.0.1", "other.apk"))
+        )
+    }
+
+    @Test
+    fun mainFlow() {
+        rule.onNodeWithText("选择文件").assertIsDisplayed()
+        shot("home")
+        rule.onNodeWithText("图片").performClick()
+        rule.onNodeWithText("限制文件大小").performClick()
+        rule.onAllNodesWithText("2 MB")[0].assertExists()
+        shot("image")
+        rule.onNodeWithContentDescription("返回工具箱").performClick()
+        rule.onNodeWithText("视频").performClick()
+        rule.onNodeWithText("提取音频").performClick()
+        rule.onNodeWithText("分辨率上限").assertDoesNotExist()
+        rule.onNodeWithText("分段").performClick()
+        rule.onNodeWithText("快速无损切分").assertExists()
+        shot("video")
+        rule.onNodeWithContentDescription("返回工具箱").performClick()
+        rule.onNodeWithText("任务").performClick()
+        rule.onNodeWithText("还没有任务").assertExists()
+        rule.onNodeWithText("设置").performClick()
+        rule.onNodeWithText("新版本提醒").assertExists()
+        shot("settings")
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-night-xhdpi")
+    fun smallScreen() {
+        rule.onNodeWithText("选择文件").assertIsDisplayed()
+        shot("night")
+        rule.onNodeWithText("音频").performScrollTo().performClick()
+        rule.onNodeWithText("压缩").performClick()
+        rule.onNodeWithText("目标大小").assertExists()
+        rule.onNodeWithContentDescription("返回工具箱").performClick()
+        rule.onNodeWithText("RAW 显影").performScrollTo().performClick()
+        rule.onNodeWithText("快速预览").performClick()
+        rule.onNodeWithText("更多设置").performScrollTo().performClick()
+        rule.onNodeWithText("半尺寸显影").performScrollTo().assertIsDisplayed()
+    }
+}

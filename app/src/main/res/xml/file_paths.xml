@@ -1,5 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="work_cache" path="." />
-    <files-path name="work_files" path="." />
+    <external-path name="photos" path="Pictures/PocketMedia/" />
+    <external-path name="movies" path="Movies/PocketMedia/" />
+    <external-path name="audio" path="Music/PocketMedia/" />
 </paths>

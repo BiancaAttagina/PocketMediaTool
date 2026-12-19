@@ -1,366 +1,304 @@
 package com.pocketmedia.tool.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.pocketmedia.tool.model.Formatters
-import com.pocketmedia.tool.model.SelectedFile
-import com.pocketmedia.tool.model.SplitMode
+import androidx.compose.ui.unit.*
+import com.pocketmedia.tool.model.*
 import kotlin.math.roundToInt
 
+val colors
+    @Composable get() = MaterialTheme.colorScheme
+val panelShape = RoundedCornerShape(22.dp)
+
 @Composable
-fun SectionCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
-        }
+fun Small(text: String, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) {
+    Text(
+        text,
+        modifier,
+        color = colors.onSurfaceVariant,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = panelShape, color = colors.surface) {
+        Column(Modifier.padding(horizontal = 17.dp, vertical = 8.dp), content = content)
     }
 }
 
 @Composable
-fun FilePickerCard(
-    title: String,
-    files: List<SelectedFile>,
-    buttonLabel: String,
-    hint: String,
-    onPick: () -> Unit,
-    onClear: () -> Unit
-) {
-    SectionCard(title = title) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = onPick) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(buttonLabel)
-            }
-            if (files.isNotEmpty()) {
-                TextButton(onClick = onClear) {
-                    Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("清空")
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        if (files.isEmpty()) {
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            val total = files.sumOf { it.sizeBytes }
-            Text(
-                text = "已选择 ${files.size} 个文件 · 共 ${Formatters.formatSize(total)}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            files.take(5).forEach { f ->
-                Text(
-                    text = "• ${f.displayName} (${Formatters.formatSize(f.sizeBytes)})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (files.size > 5) {
-                Text(
-                    text = "… 以及另外 ${files.size - 5} 个文件",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun SwitchRow(
+fun Line(
     label: String,
-    subtitle: String? = null,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    detail: String? = null,
+    icon: ImageVector? = null,
+    value: String? = null,
+    action: (() -> Unit)? = null,
+    checkedState: Boolean? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun TargetSizeSelector(
-    label: String,
-    currentBytes: Long,
-    presetsMb: List<Double>,
-    onSelectBytes: (Long) -> Unit
-) {
-    var customText by remember(currentBytes) {
-        mutableStateOf(
-            if (currentBytes < 1024L * 1024L) {
-                "${(currentBytes / 1024.0).roundToInt()}KB"
-            } else {
-                val mb = currentBytes / (1024.0 * 1024.0)
-                if (mb == mb.toLong().toDouble()) "${mb.toLong()}" else String.format("%.1f", mb)
-            }
-        )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "$label（当前：≤ ${Formatters.formatSize(currentBytes)}）",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            presetsMb.forEach { mb ->
-                val bytes = (mb * 1024.0 * 1024.0).toLong()
-                val text = if (mb < 1.0) "${(mb * 1024).roundToInt()} KB" else "${if (mb == mb.toLong().toDouble()) mb.toLong() else mb} MB"
-                FilterChip(
-                    selected = kotlin.math.abs(currentBytes - bytes) < 4096L,
-                    onClick = { onSelectBytes(bytes) },
-                    label = { Text(text) }
-                )
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = customText,
-                onValueChange = { customText = it },
-                label = { Text("自定义 (如 3.5 或 800KB)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+        Modifier.fillMaxWidth()
+            .then(
+                if (action == null) Modifier
+                else
+                    Modifier.clickable(
+                            role = if (checkedState != null) Role.Switch else Role.Button,
+                            onClick = action,
+                        )
+                        .semantics {
+                            if (checkedState != null)
+                                toggleableState = ToggleableState(checkedState)
+                        }
             )
-            OutlinedButton(
-                onClick = {
-                    parseSizeInput(customText)?.let(onSelectBytes)
-                }
-            ) {
-                Text("应用")
-            }
+            .heightIn(min = 56.dp)
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = colors.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            if (!detail.isNullOrBlank()) Small(detail)
         }
+        if (value != null)
+            Text(
+                value,
+                Modifier.widthIn(max = 148.dp),
+                color = colors.primary,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        if (trailing != null) trailing()
+        else if (action != null)
+            Icon(
+                Icons.Rounded.ChevronRight,
+                null,
+                Modifier.size(20.dp),
+                tint = colors.onSurfaceVariant,
+            )
     }
 }
 
-private fun parseSizeInput(raw: String): Long? {
-    val s = raw.trim().uppercase()
-    if (s.isEmpty()) return null
-    return try {
-        when {
-            s.endsWith("KB") -> (s.removeSuffix("KB").trim().toDouble() * 1024.0).toLong().coerceAtLeast(32L * 1024L)
-            s.endsWith("K") -> (s.removeSuffix("K").trim().toDouble() * 1024.0).toLong().coerceAtLeast(32L * 1024L)
-            s.endsWith("GB") -> (s.removeSuffix("GB").trim().toDouble() * 1024.0 * 1024.0 * 1024.0).toLong()
-            s.endsWith("MB") -> (s.removeSuffix("MB").trim().toDouble() * 1024.0 * 1024.0).toLong().coerceAtLeast(32L * 1024L)
-            s.endsWith("M") -> (s.removeSuffix("M").trim().toDouble() * 1024.0 * 1024.0).toLong().coerceAtLeast(32L * 1024L)
-            else -> (s.toDouble() * 1024.0 * 1024.0).toLong().coerceAtLeast(32L * 1024L)
+@Composable
+fun Toggle(label: String, checked: Boolean, detail: String? = null, change: (Boolean) -> Unit) {
+    Line(label, detail, action = { change(!checked) }, checkedState = checked) {
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+fun Advanced(content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Panel {
+        Line("更多设置", icon = Icons.Rounded.Tune, action = { open = !open }) {
+            Icon(
+                if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                if (open) "收起" else "展开",
+            )
         }
-    } catch (_: NumberFormatException) {
-        null
+        AnimatedVisibility(open) {
+            Column {
+                HorizontalDivider(color = colors.outlineVariant)
+                content()
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SplitControls(
-    splitMode: SplitMode,
-    totalDurationMs: Long,
-    startMs: Long,
-    endMs: Long,
-    segmentDurationSec: Int,
-    segmentCount: Int,
-    segmentMaxSizeBytes: Long,
-    losslessSplit: Boolean,
-    onChangeMode: (SplitMode) -> Unit,
-    onChangeRange: (Long, Long) -> Unit,
-    onChangeDurationSec: (Int) -> Unit,
-    onChangeCount: (Int) -> Unit,
-    onChangeMaxSizeBytes: (Long) -> Unit,
-    onChangeLossless: (Boolean) -> Unit
+fun <T> Choices(
+    values: List<T>,
+    selected: T,
+    name: (T) -> String = { it.toString() },
+    change: (T) -> Unit,
 ) {
-    var startText by remember(startMs) { mutableStateOf(Formatters.formatDuration(startMs)) }
-    var endText by remember(endMs) { mutableStateOf(Formatters.formatDuration(endMs)) }
-    var durText by remember(segmentDurationSec) { mutableStateOf(segmentDurationSec.toString()) }
-    var countText by remember(segmentCount) { mutableStateOf(segmentCount.toString()) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SplitMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = splitMode == mode,
-                    onClick = { onChangeMode(mode) },
-                    label = { Text(mode.label) }
-                )
-            }
-        }
-
-        when (splitMode) {
-            SplitMode.RANGE -> {
-                if (totalDurationMs > 0) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        values.forEach { v ->
+            val on = selected == v
+            Surface(
+                onClick = { change(v) },
+                modifier = Modifier.semantics { this.selected = on },
+                shape = RoundedCornerShape(14.dp),
+                color = if (on) colors.primary else colors.surfaceVariant,
+                contentColor = if (on) colors.onPrimary else colors.onSurface,
+            ) {
+                Box(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text = "文件总时长：${Formatters.formatDuration(totalDurationMs)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        name(v),
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 14.sp,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = startText,
-                        onValueChange = {
-                            startText = it
-                            Formatters.parseTimeToMs(it)?.let { ms -> onChangeRange(ms, endMs) }
-                        },
-                        label = { Text("开始 (如 00:10)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = endText,
-                        onValueChange = {
-                            endText = it
-                            Formatters.parseTimeToMs(it)?.let { ms -> onChangeRange(startMs, ms) }
-                        },
-                        label = { Text("结束 (如 01:30)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            SplitMode.BY_DURATION -> {
-                OutlinedTextField(
-                    value = durText,
-                    onValueChange = {
-                        durText = it
-                        it.toIntOrNull()?.coerceIn(1, 7200)?.let(onChangeDurationSec)
-                    },
-                    label = { Text("每段时长（秒）") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            SplitMode.BY_COUNT -> {
-                OutlinedTextField(
-                    value = countText,
-                    onValueChange = {
-                        countText = it
-                        it.toIntOrNull()?.coerceIn(2, 50)?.let(onChangeCount)
-                    },
-                    label = { Text("均分份数 (2–50)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            SplitMode.BY_MAX_SIZE -> {
-                TargetSizeSelector(
-                    label = "每段估算大小",
-                    currentBytes = segmentMaxSizeBytes,
-                    presetsMb = listOf(5.0, 10.0, 20.0, 50.0, 100.0),
-                    onSelectBytes = onChangeMaxSizeBytes
-                )
             }
         }
+    }
+}
 
-        SwitchRow(
-            label = "极速无损切分 (-c copy)",
-            subtitle = "秒级完成但只能对齐关键帧（起止可能差 0.5–2 秒）；关闭则重编码帧级精确切分",
-            checked = losslessSplit,
-            onCheckedChange = onChangeLossless
+@Composable
+fun <T> Pick(
+    label: String,
+    values: List<T>,
+    selected: T,
+    name: (T) -> String = { it.toString() },
+    change: (T) -> Unit,
+) {
+    var show by remember { mutableStateOf(false) }
+    Line(label, value = name(selected), action = { show = true })
+    if (show)
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Heading(label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    values.forEach { v ->
+                        Line(
+                            name(v),
+                            action = {
+                                change(v)
+                                show = false
+                            },
+                        ) {
+                            RadioButton(selected == v, null)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ show = false }) { Text("取消") } },
+        )
+}
+
+@Composable
+fun Entry(
+    label: String,
+    initial: String,
+    suffix: String,
+    hint: String,
+    time: Boolean = false,
+    valid: (String) -> Boolean,
+    save: (String) -> Unit,
+) {
+    var show by rememberSaveable { mutableStateOf(false) }
+    Line(label, value = "$initial $suffix".trim(), action = { show = true })
+    if (show) {
+        var text by rememberSaveable { mutableStateOf(initial) }
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Heading(label) },
+            text = {
+                OutlinedTextField(
+                    text,
+                    { if (it.length <= 16) text = it },
+                    singleLine = true,
+                    keyboardOptions =
+                        KeyboardOptions(
+                            keyboardType = if (time) KeyboardType.Text else KeyboardType.Decimal
+                        ),
+                    suffix = { Text(suffix) },
+                    supportingText = { Text(hint) },
+                    isError = !valid(text),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        save(text)
+                        show = false
+                    },
+                    enabled = valid(text),
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = { TextButton({ show = false }) { Text("取消") } },
         )
     }
 }
 
 @Composable
-fun PrimaryActionButton(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit
+fun NumberLine(
+    label: String,
+    number: Int,
+    range: IntRange,
+    unit: String = "",
+    save: (Int) -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
+    Entry(
+        label,
+        number.toString(),
+        unit,
+        "请输入 ${range.first} 至 ${range.last} 的整数",
+        valid = { it.toIntOrNull() in range },
     ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null)
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        save(it.toInt())
     }
+}
+
+@Composable
+fun Target(bytes: Long, minKb: Int = 32, label: String = "目标大小", change: (Long) -> Unit) {
+    val current =
+        java.math.BigDecimal.valueOf(bytes)
+            .divide(java.math.BigDecimal.valueOf(1048576), 5, java.math.RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+            .toPlainString()
+    Entry(
+        label,
+        current,
+        "MB",
+        "可输入小数，最小 $minKb KB，最大 4096 MB",
+        valid = {
+            it.matches(Regex("[0-9]+([.][0-9]{1,5})?")) && it.toDouble() in minKb / 1024.0..4096.0
+        },
+    ) {
+        change((it.toDouble() * 1048576).toLong())
+    }
+    Choices(
+        if (minKb < 256) listOf(0.5, 1.0, 2.0, 5.0) else listOf(5.0, 10.0, 25.0, 50.0),
+        bytes / 1048576.0,
+        { if (it < 1) "512 KB" else "${it.toInt()} MB" },
+    ) {
+        change((it * 1048576).toLong())
+    }
+}
+
+@Composable
+fun Scale(label: String, value: Int, range: IntRange, change: (Int) -> Unit) {
+    Line(label, value = value.toString())
+    Slider(
+        value.toFloat(),
+        { change(it.roundToInt()) },
+        valueRange = range.first.toFloat()..range.last.toFloat(),
+    )
 }

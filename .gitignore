@@ -10,3 +10,13 @@ local.properties
 *.aab
 .DS_Store
 app/src/main/cpp/libraw/
+.cxx/
+.externalNativeBuild/
+*.p12
+*.pem
+*.key
+*.properties.local
+.env*
+private-signing/
+outputs/
+.kotlin/

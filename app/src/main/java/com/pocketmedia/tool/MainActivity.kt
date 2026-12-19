@@ -1,154 +1,279 @@
 package com.pocketmedia.tool
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.CameraEnhance
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.pocketmedia.tool.model.MediaTab
-import com.pocketmedia.tool.model.TaskStatus
-import com.pocketmedia.tool.ui.MainViewModel
-import com.pocketmedia.tool.ui.screens.AudioScreen
-import com.pocketmedia.tool.ui.screens.ImageScreen
-import com.pocketmedia.tool.ui.screens.RawScreen
-import com.pocketmedia.tool.ui.screens.TasksScreen
-import com.pocketmedia.tool.ui.screens.VideoScreen
+import androidx.core.content.IntentCompat
+import com.pocketmedia.tool.engine.*
+import com.pocketmedia.tool.model.*
+import com.pocketmedia.tool.ui.*
+import com.pocketmedia.tool.ui.components.*
+import com.pocketmedia.tool.ui.screens.*
 import com.pocketmedia.tool.ui.theme.PocketMediaTheme
 
 class MainActivity : ComponentActivity() {
+    private val vm by viewModels<MainViewModel>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        if (savedInstanceState == null) route(intent)
         setContent {
-            PocketMediaTheme {
-                PocketMediaRoot()
+            val dark =
+                when (vm.theme) {
+                    1 -> false
+                    2 -> true
+                    else -> isSystemInDarkTheme()
+                }
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(0, 0) { dark }
+                enableEdgeToEdge(bars, bars)
             }
+            PocketMediaTheme(dark) { PocketMediaRoot(vm) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        route(intent)
+    }
+
+    private fun route(intent: Intent) {
+        if (intent.action == TaskRunnerService.OPEN_TASKS) {
+            vm.navigate(Page.TASKS)
+            vm.selectedTask = intent.getStringExtra("id")
+            return
+        }
+        // A share only opens the editor. Never consume a private URI or export without a tap.
+        if (intent.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
+        val files =
+            runCatching {
+                    if (intent.action == Intent.ACTION_SEND) {
+                        listOfNotNull(
+                            IntentCompat.getParcelableExtra(
+                                intent,
+                                Intent.EXTRA_STREAM,
+                                Uri::class.java,
+                            )
+                        )
+                    } else {
+                        IntentCompat.getParcelableArrayListExtra(
+                                intent,
+                                Intent.EXTRA_STREAM,
+                                Uri::class.java,
+                            )
+                            .orEmpty()
+                    }
+                }
+                .getOrNull()
+                .orEmpty()
+        if (
+            files.isEmpty() ||
+                files.size > 100 ||
+                files.any {
+                    it.scheme != "content" ||
+                        it.authority == "$packageName.fileprovider" ||
+                        checkUriPermission(
+                            it,
+                            android.os.Process.myPid(),
+                            android.os.Process.myUid(),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        ) != PackageManager.PERMISSION_GRANTED
+                }
+        ) {
+            android.widget.Toast.makeText(
+                    this,
+                    "无法读取分享内容，请从工具箱选择文件",
+                    android.widget.Toast.LENGTH_LONG,
+                )
+                .show()
+            return
+        }
+        vm.navigate(Page.HOME)
+        vm.load(files)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PocketMediaRoot(vm: MainViewModel = viewModel()) {
-    val activeTab by vm.activeTab.collectAsState()
+fun PocketMediaRoot(vm: MainViewModel) {
     val tasks by vm.tasks.collectAsState()
-    val toastMsg by vm.snackbarMessage.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    val runningCount = tasks.count { it.status == TaskStatus.RUNNING }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* 静默处理，拒绝后仍可正常处理文件 */ }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) {
-        val perms = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+    val state = remember { SnackbarHostState() }
+    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { vm.load(it) }
+    val video =
+        rememberLauncherForActivityResult(OpenDocument()) { it?.let { vm.load(listOf(it)) } }
+    val permission =
+        rememberLauncherForActivityResult(RequestPermission()) { granted ->
+            if (granted || Build.VERSION.SDK_INT >= 33) vm.submit()
+            else vm.say("需要允许存储权限才能保存文件，请在设置中开启")
         }
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
-        }
-        if (perms.isNotEmpty()) permissionLauncher.launch(perms.toTypedArray())
-    }
-
-    LaunchedEffect(toastMsg) {
-        val msg = toastMsg ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
-        vm.consumeSnackbar()
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    val subtitle = when (activeTab) {
-                        MediaTab.IMAGE -> "图片转换 / 压缩 / 切片"
-                        MediaTab.RAW -> "RAW 解码转正常 JPEG"
-                        MediaTab.VIDEO -> "视频转换 / 目标大小 / 分段"
-                        MediaTab.AUDIO -> "音频转换 / 目标大小 / 分段"
-                        MediaTab.TASKS -> "任务进度与导出结果"
-                    }
-                    Text("口袋媒体工具 · $subtitle")
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            NavigationBar {
-                MediaTab.entries.forEach { tab ->
-                    val icon = when (tab) {
-                        MediaTab.IMAGE -> Icons.Default.Image
-                        MediaTab.RAW -> Icons.Default.CameraEnhance
-                        MediaTab.VIDEO -> Icons.Default.Videocam
-                        MediaTab.AUDIO -> Icons.Default.AudioFile
-                        MediaTab.TASKS -> Icons.Default.TaskAlt
-                    }
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { vm.selectTab(tab) },
-                        icon = {
-                            if (tab == MediaTab.TASKS && runningCount > 0) {
-                                BadgedBox(badge = { Badge { Text(runningCount.toString()) } }) {
-                                    Icon(icon, contentDescription = tab.label)
-                                }
-                            } else {
-                                Icon(icon, contentDescription = tab.label)
+    fun pick() {
+        val tool = vm.draft.tool.takeIf { vm.page == Page.EDIT }
+        runCatching {
+                if (tool == MediaTab.VIDEO) video.launch(arrayOf("video/*"))
+                else
+                    picker.launch(
+                        arrayOf(
+                            when (tool) {
+                                MediaTab.IMAGE -> "image/*"
+                                MediaTab.AUDIO -> "audio/*"
+                                else -> "*/*"
                             }
-                        },
-                        label = { Text(tab.label) }
+                        )
                     )
+            }
+            .onFailure { vm.say("请先启用系统文件选择器") }
+    }
+    fun submit() {
+        val p =
+            when {
+                Build.VERSION.SDK_INT <= 28 -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+                Build.VERSION.SDK_INT >= 33 && !vm.preferences.getBoolean("asked", false) ->
+                    Manifest.permission.POST_NOTIFICATIONS
+                else -> null
+            }
+        if (
+            p != null &&
+                ContextCompat.checkSelfPermission(vm.context, p) !=
+                    PackageManager.PERMISSION_GRANTED
+        ) {
+            vm.preferences.edit().putBoolean("asked", true).apply()
+            permission.launch(p)
+        } else vm.submit()
+    }
+    LaunchedEffect(vm) {
+        vm.messages.collect {
+            state.currentSnackbarData?.dismiss()
+            state.showSnackbar(it)
+        }
+    }
+    val edit = vm.page == Page.EDIT
+    BackHandler(vm.page != Page.HOME || vm.loading) { vm.navigate(Page.HOME) }
+    Scaffold(
+        containerColor = colors.background,
+        snackbarHost = { SnackbarHost(state) },
+        contentWindowInsets =
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+        bottomBar = {
+            Surface(color = colors.surface) {
+                Column(Modifier.navigationBarsPadding().imePadding()) {
+                    if (edit) {
+                        val empty = vm.draft.files.isEmpty()
+                        Button(
+                            onClick = { if (empty) pick() else submit() },
+                            enabled = !vm.loading,
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                                    .heightIn(min = 54.dp),
+                            shape = RoundedCornerShape(17.dp),
+                        ) {
+                            Icon(if (empty) Icons.Rounded.Add else Icons.Rounded.FileDownload, null)
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                when {
+                                    vm.loading -> "读取中…"
+                                    empty -> "选择文件"
+                                    else ->
+                                        "开始导出" +
+                                            if (vm.draft.files.size > 1) "（${vm.draft.files.size}）"
+                                            else ""
+                                },
+                                fontSize = 16.sp,
+                            )
+                        }
+                    } else {
+                        NavigationBar(
+                            containerColor = colors.surface,
+                            windowInsets = WindowInsets(0),
+                        ) {
+                            listOf(
+                                    Triple(Page.HOME, "工具箱", Icons.Rounded.Widgets),
+                                    Triple(Page.TASKS, "任务", Icons.Rounded.History),
+                                    Triple(Page.SETTINGS, "设置", Icons.Rounded.Settings),
+                                )
+                                .forEach { (page, label, icon) ->
+                                    NavigationBarItem(
+                                        selected = vm.page == page,
+                                        onClick = { vm.navigate(page) },
+                                        icon = {
+                                            val n = tasks.count { it.active }
+                                            if (page == Page.TASKS && n > 0)
+                                                BadgedBox(
+                                                    badge = { Badge { Text(n.toString()) } }
+                                                ) {
+                                                    Icon(icon, null)
+                                                }
+                                            else Icon(icon, null)
+                                        },
+                                        label = { Text(label, fontSize = 13.sp) },
+                                    )
+                                }
+                        }
+                    }
                 }
             }
-        }
-    ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
-            when (activeTab) {
-                MediaTab.IMAGE -> ImageScreen(vm)
-                MediaTab.RAW -> RawScreen(vm)
-                MediaTab.VIDEO -> VideoScreen(vm)
-                MediaTab.AUDIO -> AudioScreen(vm)
-                MediaTab.TASKS -> TasksScreen(vm)
+        },
+    ) { pad ->
+        Box(
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+                if (vm.page != Page.HOME)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .padding(start = if (edit) 6.dp else 20.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (edit)
+                            IconButton({ vm.navigate(Page.HOME) }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回工具箱")
+                            }
+                        Heading(
+                            when (vm.page) {
+                                Page.TASKS -> "任务记录"
+                                Page.SETTINGS -> "设置"
+                                else ->
+                                    if (vm.draft.tool == MediaTab.RAW) "RAW 显影"
+                                    else vm.draft.tool.label + "处理"
+                            },
+                            Modifier.weight(1f),
+                        )
+                        if (edit)
+                            TextButton({
+                                val d = vm.draft
+                                vm.draft =
+                                    Draft(d.tool).also {
+                                        it.files = d.files
+                                        it.info = d.info
+                                    }
+                            }) {
+                                Text("重置")
+                            }
+                    }
+                when (vm.page) {
+                    Page.HOME -> Home(vm, tasks, ::pick)
+                    Page.EDIT -> Editor(vm, ::pick)
+                    Page.TASKS -> TasksScreen(vm, tasks)
+                    Page.SETTINGS -> Settings(vm)
+                }
             }
         }
     }

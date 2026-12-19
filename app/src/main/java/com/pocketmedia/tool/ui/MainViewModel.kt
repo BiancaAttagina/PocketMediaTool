@@ -1,227 +1,220 @@
 package com.pocketmedia.tool.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.pocketmedia.tool.engine.MediaProbe
-import com.pocketmedia.tool.engine.StorageHelper
-import com.pocketmedia.tool.engine.TaskRunnerService
-import com.pocketmedia.tool.model.AudioTaskConfig
-import com.pocketmedia.tool.model.ImageTaskConfig
-import com.pocketmedia.tool.model.MediaInfo
-import com.pocketmedia.tool.model.MediaTab
-import com.pocketmedia.tool.model.MediaTaskRequest
-import com.pocketmedia.tool.model.RawTaskConfig
-import com.pocketmedia.tool.model.SelectedFile
-import com.pocketmedia.tool.model.TaskRecord
-import com.pocketmedia.tool.model.VideoTaskConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.pocketmedia.tool.engine.*
+import com.pocketmedia.tool.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+enum class Page {
+    HOME,
+    TASKS,
+    SETTINGS,
+    EDIT,
+}
 
-    private val ctx get() = getApplication<Application>()
+val tools = listOf(MediaTab.IMAGE, MediaTab.VIDEO, MediaTab.AUDIO, MediaTab.RAW)
 
-    private val _activeTab = MutableStateFlow(MediaTab.IMAGE)
-    val activeTab: StateFlow<MediaTab> = _activeTab.asStateFlow()
+fun detect(file: SelectedFile): MediaTab? {
+    val ext = Formatters.extension(file.displayName)
+    val type = file.mimeType.orEmpty()
+    return when {
+        ext in
+            setOf(
+                "arw",
+                "dng",
+                "nef",
+                "nrw",
+                "cr2",
+                "cr3",
+                "orf",
+                "raf",
+                "rw2",
+                "pef",
+                "srw",
+                "raw",
+                "3fr",
+                "rwl",
+                "sr2",
+                "x3f",
+                "iiq",
+                "erf",
+            ) || type.contains("dng") || type.contains("sony-arw") -> MediaTab.RAW
+        type.startsWith("image/") ||
+            ext in
+                setOf(
+                    "jpg",
+                    "jpeg",
+                    "heic",
+                    "png",
+                    "tif",
+                    "tiff",
+                    "bmp",
+                    "gif",
+                    "avif",
+                    "webp",
+                    "heif",
+                ) -> MediaTab.IMAGE
+        type.startsWith("audio/") ||
+            ext in setOf("m4a", "mp3", "wav", "opus", "flac", "aac", "ogg", "amr", "aiff", "wma") ->
+            MediaTab.AUDIO
+        type.startsWith("video/") ||
+            ext in
+                setOf(
+                    "mov",
+                    "mp4",
+                    "webm",
+                    "m4v",
+                    "mkv",
+                    "avi",
+                    "wmv",
+                    "flv",
+                    "ts",
+                    "m2ts",
+                    "3gp",
+                ) -> MediaTab.VIDEO
+        else -> null
+    }
+}
 
-    val tasks: StateFlow<List<TaskRecord>> = TaskRunnerService.tasks
+class Draft(val tool: MediaTab) {
+    var files by mutableStateOf(emptyList<SelectedFile>())
+    var info by mutableStateOf<MediaInfo?>(null)
+    var image by mutableStateOf(ImageTaskConfig())
+    var raw by mutableStateOf(RawTaskConfig())
+    var video by mutableStateOf(VideoTaskConfig(mode = VideoMode.CONVERT))
+    var audio by mutableStateOf(AudioTaskConfig())
+    val destination
+        get() =
+            when (tool) {
+                MediaTab.AUDIO -> OutputKind.AUDIO
+                MediaTab.VIDEO ->
+                    if (video.mode == VideoMode.CONVERT && video.outputFormat.isAudioOnly)
+                        OutputKind.AUDIO
+                    else OutputKind.VIDEO
+                else -> OutputKind.IMAGE
+            }
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    fun request(): MediaTaskRequest {
+        val title =
+            if (files.size == 1) files.first().displayName else "${tool.label} · ${files.size} 个文件"
+        return when (tool) {
+            MediaTab.IMAGE ->
+                MediaTaskRequest.ImageBatch(title = title, files = files, config = image)
+            MediaTab.RAW -> MediaTaskRequest.RawBatch(title = title, files = files, config = raw)
+            MediaTab.AUDIO ->
+                MediaTaskRequest.AudioBatch(title = title, files = files, config = audio)
+            MediaTab.VIDEO ->
+                MediaTaskRequest.VideoJob(title = title, files = files, config = video)
+            else -> error("Unsupported tool")
+        }
+    }
+}
 
-    // Image state
-    private val _imageFiles = MutableStateFlow<List<SelectedFile>>(emptyList())
-    val imageFiles: StateFlow<List<SelectedFile>> = _imageFiles.asStateFlow()
-    private val _imageConfig = MutableStateFlow(ImageTaskConfig())
-    val imageConfig: StateFlow<ImageTaskConfig> = _imageConfig.asStateFlow()
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val context
+        get() = getApplication<Application>()
 
-    // RAW state
-    private val _rawFiles = MutableStateFlow<List<SelectedFile>>(emptyList())
-    val rawFiles: StateFlow<List<SelectedFile>> = _rawFiles.asStateFlow()
-    private val _rawConfig = MutableStateFlow(RawTaskConfig())
-    val rawConfig: StateFlow<RawTaskConfig> = _rawConfig.asStateFlow()
+    val tasks = TaskRunnerService.tasks
+    private val events = Channel<String>(Channel.BUFFERED)
+    val messages = events.receiveAsFlow()
 
-    // Video state
-    private val _videoFile = MutableStateFlow<SelectedFile?>(null)
-    val videoFile: StateFlow<SelectedFile?> = _videoFile.asStateFlow()
-    private val _videoInfo = MutableStateFlow<MediaInfo?>(null)
-    val videoInfo: StateFlow<MediaInfo?> = _videoInfo.asStateFlow()
-    private val _videoConfig = MutableStateFlow(VideoTaskConfig())
-    val videoConfig: StateFlow<VideoTaskConfig> = _videoConfig.asStateFlow()
-
-    // Audio state
-    private val _audioFiles = MutableStateFlow<List<SelectedFile>>(emptyList())
-    val audioFiles: StateFlow<List<SelectedFile>> = _audioFiles.asStateFlow()
-    private val _audioInfoMap = MutableStateFlow<Map<Uri, MediaInfo>>(emptyMap())
-    val audioInfoMap: StateFlow<Map<Uri, MediaInfo>> = _audioInfoMap.asStateFlow()
-    private val _audioConfig = MutableStateFlow(AudioTaskConfig())
-    val audioConfig: StateFlow<AudioTaskConfig> = _audioConfig.asStateFlow()
-
-    fun selectTab(tab: MediaTab) {
-        _activeTab.value = tab
+    fun say(text: String) {
+        events.trySend(text)
     }
 
-    fun consumeSnackbar() {
-        _snackbarMessage.value = null
+    val preferences = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var theme by mutableIntStateOf(preferences.getInt("theme", 0))
+    var page by mutableStateOf(Page.HOME)
+    var draft by mutableStateOf(Draft(MediaTab.IMAGE))
+    var loading by mutableStateOf(false)
+    var selectedTask by mutableStateOf<String?>(null)
+    private var loadingJob: Job? = null
+
+    fun edit(tool: MediaTab) {
+        draft = Draft(tool)
+        page = Page.EDIT
     }
 
-    private fun toast(msg: String) {
-        _snackbarMessage.value = msg
+    fun navigate(to: Page) {
+        loadingJob?.cancel()
+        loading = false
+        selectedTask = null
+        page = to
     }
 
-    fun setImageFiles(uris: List<Uri>) {
+    fun load(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                uris.map { StorageHelper.querySelectedFile(ctx, it) }
+        if (uris.size > 100) return say("一次最多处理 100 个文件，请分批选择")
+        val expected = if (page == Page.EDIT) draft.tool else null
+        loadingJob?.cancel()
+        loading = true
+        loadingJob =
+            viewModelScope.launch {
+                try {
+                    val files =
+                        withContext(Dispatchers.IO) {
+                            uris.distinct().map {
+                                ensureActive()
+                                require(it.scheme == "content")
+                                StorageHelper.querySelectedFile(context, it)
+                            }
+                        }
+                    val tool =
+                        expected
+                            ?: detect(files.first())
+                            ?: return@launch say("无法识别文件类型，请从下方工具手动选择")
+                    if (
+                        files.any {
+                            detect(it) != tool &&
+                                !(tool == MediaTab.RAW &&
+                                    detect(it) in listOf(null, MediaTab.IMAGE))
+                        }
+                    ) {
+                        return@launch say("请只选择同一类型的${tool.label}文件")
+                    }
+                    if (tool == MediaTab.VIDEO && files.size > 1)
+                        return@launch say("视频需要逐个处理，请只选择一个")
+                    val metadata =
+                        if (tool == MediaTab.VIDEO || tool == MediaTab.AUDIO)
+                            MediaProbe.probeUriFast(context, files.first())
+                        else null
+                    if (expected == null) edit(tool)
+                    draft.files = files
+                    draft.info = metadata
+                    val duration = metadata?.durationMs ?: 0
+                    if (duration > 0) {
+                        draft.video =
+                            draft.video.copy(startMs = 0, endMs = minOf(30_000L, duration))
+                        draft.audio =
+                            draft.audio.copy(startMs = 0, endMs = minOf(60_000L, duration))
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    say("无法读取文件，请先保存到本机再选择")
+                } finally {
+                    if (isActive) loading = false
+                }
             }
-            _imageFiles.value = loaded
-        }
     }
 
-    fun clearImageFiles() {
-        _imageFiles.value = emptyList()
+    fun submit() {
+        if (loading || page != Page.EDIT || draft.files.isEmpty()) return
+        if (!TaskRunnerService.enqueue(context, draft.request())) return say("无法启动任务，请检查队列或后台运行权限")
+        navigate(Page.TASKS)
+        selectedTask = tasks.value.firstOrNull { it.status == TaskStatus.QUEUED }?.id
     }
 
-    fun updateImageConfig(transform: (ImageTaskConfig) -> ImageTaskConfig) {
-        _imageConfig.value = transform(_imageConfig.value)
-    }
-
-    fun setRawFiles(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                uris.map { StorageHelper.querySelectedFile(ctx, it) }
-            }
-            _rawFiles.value = loaded
-        }
-    }
-
-    fun clearRawFiles() {
-        _rawFiles.value = emptyList()
-    }
-
-    fun updateRawConfig(transform: (RawTaskConfig) -> RawTaskConfig) {
-        _rawConfig.value = transform(_rawConfig.value)
-    }
-
-    fun setVideoFile(uri: Uri?) {
-        if (uri == null) {
-            _videoFile.value = null
-            _videoInfo.value = null
-            return
-        }
-        viewModelScope.launch {
-            val selected = withContext(Dispatchers.IO) {
-                StorageHelper.querySelectedFile(ctx, uri)
-            }
-            _videoFile.value = selected
-            val info = MediaProbe.probeUriFast(ctx, selected)
-            _videoInfo.value = info
-            if (info.durationMs > 0) {
-                _videoConfig.value = _videoConfig.value.copy(
-                    startMs = 0L,
-                    endMs = info.durationMs.coerceAtMost(30_000L)
-                )
-            }
-        }
-    }
-
-    fun updateVideoConfig(transform: (VideoTaskConfig) -> VideoTaskConfig) {
-        _videoConfig.value = transform(_videoConfig.value)
-    }
-
-    fun setAudioFiles(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                uris.map { StorageHelper.querySelectedFile(ctx, it) }
-            }
-            _audioFiles.value = loaded
-            val map = mutableMapOf<Uri, MediaInfo>()
-            loaded.forEach { f ->
-                map[f.uri] = MediaProbe.probeUriFast(ctx, f)
-            }
-            _audioInfoMap.value = map
-            val firstDur = loaded.firstOrNull()?.let { map[it.uri]?.durationMs } ?: 0L
-            if (firstDur > 0) {
-                _audioConfig.value = _audioConfig.value.copy(
-                    startMs = 0L,
-                    endMs = firstDur.coerceAtMost(60_000L)
-                )
-            }
-        }
-    }
-
-    fun clearAudioFiles() {
-        _audioFiles.value = emptyList()
-        _audioInfoMap.value = emptyMap()
-    }
-
-    fun updateAudioConfig(transform: (AudioTaskConfig) -> AudioTaskConfig) {
-        _audioConfig.value = transform(_audioConfig.value)
-    }
-
-    fun startImageTask() {
-        val files = _imageFiles.value
-        if (files.isEmpty()) {
-            toast("请先选择至少一张图片")
-            return
-        }
-        val title = if (files.size == 1) "图片：${files.first().displayName}" else "批量图片 (${files.size} 张)"
-        TaskRunnerService.enqueue(ctx, MediaTaskRequest.ImageBatch(title = title, files = files, config = _imageConfig.value))
-        toast("已加入任务队列")
-        _activeTab.value = MediaTab.TASKS
-    }
-
-    fun startRawTask() {
-        val files = _rawFiles.value
-        if (files.isEmpty()) {
-            toast("请先选择至少一个 RAW 文件 (.ARW / .DNG 等)")
-            return
-        }
-        val title = if (files.size == 1) "RAW：${files.first().displayName}" else "批量 RAW (${files.size} 张)"
-        TaskRunnerService.enqueue(ctx, MediaTaskRequest.RawBatch(title = title, files = files, config = _rawConfig.value))
-        toast("已加入任务队列")
-        _activeTab.value = MediaTab.TASKS
-    }
-
-    fun startVideoTask() {
-        val file = _videoFile.value
-        if (file == null) {
-            toast("请先选择一个视频文件")
-            return
-        }
-        val title = "视频：${file.displayName}"
-        TaskRunnerService.enqueue(ctx, MediaTaskRequest.VideoJob(title = title, files = listOf(file), config = _videoConfig.value))
-        toast("已加入任务队列")
-        _activeTab.value = MediaTab.TASKS
-    }
-
-    fun startAudioTask() {
-        val files = _audioFiles.value
-        if (files.isEmpty()) {
-            toast("请先选择至少一个音频文件")
-            return
-        }
-        val title = if (files.size == 1) "音频：${files.first().displayName}" else "批量音频 (${files.size} 个)"
-        TaskRunnerService.enqueue(ctx, MediaTaskRequest.AudioBatch(title = title, files = files, config = _audioConfig.value))
-        toast("已加入任务队列")
-        _activeTab.value = MediaTab.TASKS
-    }
-
-    fun cancelActiveTask() {
-        TaskRunnerService.cancelCurrent(ctx)
-        toast("正在取消任务…")
-    }
-
-    fun clearFinishedTasks() {
-        TaskRunnerService.clearFinished()
+    fun retry(id: String) {
+        if (TaskRunnerService.retry(context, id)) {
+            selectedTask = tasks.value.firstOrNull { it.status == TaskStatus.QUEUED }?.id
+        } else say("任务无法重新启动，请重新选取文件")
     }
 }

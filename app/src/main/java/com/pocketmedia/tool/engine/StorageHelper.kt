@@ -1,5 +1,6 @@
 package com.pocketmedia.tool.engine
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import com.pocketmedia.tool.model.Formatters
 import com.pocketmedia.tool.model.OutputFileRecord
 import com.pocketmedia.tool.model.OutputKind
@@ -27,24 +29,26 @@ object StorageHelper {
         var name = "file"
         var size = -1L
         val mime = context.contentResolver.getType(uri)
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
-                    name = cursor.getString(nameIdx)
-                }
-                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                    size = cursor.getLong(sizeIdx)
+        context.contentResolver
+            .query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        name = cursor.getString(nameIdx)
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        size = cursor.getLong(sizeIdx)
+                    }
                 }
             }
-        }
         if (size <= 0) {
             runCatching {
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -56,13 +60,16 @@ object StorageHelper {
             uri = uri,
             displayName = sanitizeFileName(name),
             sizeBytes = size.coerceAtLeast(0L),
-            mimeType = mime
+            mimeType = mime,
         )
     }
 
     fun sanitizeFileName(raw: String): String {
         val cleaned = raw.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_").trim()
-        return cleaned.ifEmpty { "output" }
+        return cleaned
+            .trim('.')
+            .ifEmpty { "output" }
+            .let { if (it.length > 74) it.take(44) + "_" + it.takeLast(28) else it }
     }
 
     fun createWorkDir(context: Context, taskId: String): File {
@@ -86,18 +93,24 @@ object StorageHelper {
         }
     }
 
-    fun copyUriToCache(context: Context, file: SelectedFile, workDir: File, prefix: String = "in"): File {
-        val ext = Formatters.extension(file.displayName).ifEmpty {
-            guessExtensionFromMime(file.mimeType)
-        }
-        val safeName = if (ext.isNotEmpty()) "${prefix}_${System.nanoTime()}.$ext" else "${prefix}_${System.nanoTime()}"
+    fun copyUriToCache(
+        context: Context,
+        file: SelectedFile,
+        workDir: File,
+        prefix: String = "in",
+    ): File {
+        val ext =
+            Formatters.extension(file.displayName).takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }
+                ?: run { guessExtensionFromMime(file.mimeType) }
+        val safeName =
+            if (ext.isNotEmpty()) "${prefix}_${System.nanoTime()}.$ext"
+            else "${prefix}_${System.nanoTime()}"
         val dest = File(workDir, safeName)
-        val input = context.contentResolver.openInputStream(file.uri)
-            ?: throw IOException("无法读取文件：${file.displayName}")
+        val input =
+            context.contentResolver.openInputStream(file.uri)
+                ?: throw IOException("无法读取文件：${file.displayName}")
         input.use { src ->
-            FileOutputStream(dest).use { out ->
-                src.copyTo(out, bufferSize = 64 * 1024)
-            }
+            FileOutputStream(dest).use { out -> src.copyTo(out, bufferSize = 64 * 1024) }
         }
         return dest
     }
@@ -108,31 +121,37 @@ object StorageHelper {
         desiredName: String,
         mimeType: String,
         kind: OutputKind,
-        note: String = ""
+        note: String = "",
     ): OutputFileRecord {
         val cleanName = sanitizeFileName(desiredName)
         val size = sourceFile.length()
+        if (size == 0L) throw IOException("输出为空，请换一种格式重试")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val (collection, relativePath) = when (kind) {
-                OutputKind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to
-                    "${Environment.DIRECTORY_PICTURES}/$APP_FOLDER"
-                OutputKind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to
-                    "${Environment.DIRECTORY_MOVIES}/$APP_FOLDER"
-                OutputKind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to
-                    "${Environment.DIRECTORY_MUSIC}/$APP_FOLDER"
-            }
+            val (collection, relativePath) =
+                when (kind) {
+                    OutputKind.IMAGE ->
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI to
+                            "${Environment.DIRECTORY_PICTURES}/$APP_FOLDER"
+                    OutputKind.VIDEO ->
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI to
+                            "${Environment.DIRECTORY_MOVIES}/$APP_FOLDER"
+                    OutputKind.AUDIO ->
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to
+                            "${Environment.DIRECTORY_MUSIC}/$APP_FOLDER"
+                }
 
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
+            val values =
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
 
             val resolver = context.contentResolver
-            val uri = resolver.insert(collection, values)
-                ?: throw IOException("无法在媒体库创建输出文件：$cleanName")
+            val uri =
+                resolver.insert(collection, values) ?: throw IOException("无法在媒体库创建输出文件：$cleanName")
 
             try {
                 resolver.openOutputStream(uri, "w")?.use { out ->
@@ -141,45 +160,65 @@ object StorageHelper {
                     }
                 } ?: throw IOException("无法写入输出文件：$cleanName")
 
-                val doneValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                }
-                resolver.update(uri, doneValues, null, null)
+                val doneValues =
+                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                if (resolver.update(uri, doneValues, null, null) != 1) throw IOException("媒体库保存失败")
             } catch (e: Exception) {
                 runCatching { resolver.delete(uri, null, null) }
                 throw e
             }
 
             return OutputFileRecord(
-                name = cleanName,
+                name =
+                    runCatching { querySelectedFile(context, uri).displayName }
+                        .getOrDefault(cleanName),
                 uri = uri,
                 mimeType = mimeType,
                 sizeBytes = size,
                 kind = kind,
-                note = note
+                note = note,
             )
         } else {
-            val baseDir = when (kind) {
-                OutputKind.IMAGE -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                OutputKind.VIDEO -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-                OutputKind.AUDIO -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-            }
+            val baseDir =
+                when (kind) {
+                    OutputKind.IMAGE ->
+                        Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_PICTURES
+                        )
+                    OutputKind.VIDEO ->
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+                    OutputKind.AUDIO ->
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+                }
             val folder = File(baseDir, APP_FOLDER).apply { mkdirs() }
             val dest = uniqueFile(folder, cleanName)
-            sourceFile.copyTo(dest, overwrite = true)
+            if (!dest.createNewFile()) throw IOException("文件名已被占用，请重试")
+            try {
+                sourceFile.inputStream().use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                }
+            } catch (e: IOException) {
+                dest.delete()
+                throw e
+            }
             MediaScannerConnection.scanFile(
                 context,
                 arrayOf(dest.absolutePath),
                 arrayOf(mimeType),
-                null
+                null,
             )
             return OutputFileRecord(
                 name = dest.name,
-                uri = Uri.fromFile(dest),
+                uri =
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        dest,
+                    ),
                 mimeType = mimeType,
                 sizeBytes = dest.length(),
                 kind = kind,
-                note = note
+                note = note,
             )
         }
     }
@@ -215,32 +254,44 @@ object StorageHelper {
             "video/webm" -> "webm"
             "audio/mpeg" -> "mp3"
             "audio/mp4" -> "m4a"
-            "audio/wav", "audio/x-wav" -> "wav"
+            "audio/wav",
+            "audio/x-wav" -> "wav"
             "audio/flac" -> "flac"
             "audio/ogg" -> "ogg"
             else -> ""
         }
     }
 
-    fun openFile(context: Context, record: OutputFileRecord) {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(record.uri, record.mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(intent) }
-    }
-
-    fun shareFile(context: Context, record: OutputFileRecord) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = record.mimeType
-            putExtra(Intent.EXTRA_STREAM, record.uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(intent, "分享 ${record.name}").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(chooser) }
-    }
+    fun present(context: Context, records: List<OutputFileRecord>, share: Boolean): Boolean =
+        runCatching {
+                val first = records.first()
+                val intent =
+                    Intent().apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (!share) {
+                            action = Intent.ACTION_VIEW
+                            setDataAndType(first.uri, first.mimeType)
+                        } else {
+                            type = records.map { it.mimeType }.distinct().singleOrNull() ?: "*/*"
+                            clipData =
+                                ClipData.newRawUri("PocketMedia", first.uri).apply {
+                                    records.drop(1).forEach { addItem(ClipData.Item(it.uri)) }
+                                }
+                            if (records.size == 1) {
+                                action = Intent.ACTION_SEND
+                                putExtra(Intent.EXTRA_STREAM, first.uri)
+                            } else {
+                                action = Intent.ACTION_SEND_MULTIPLE
+                                putParcelableArrayListExtra(
+                                    Intent.EXTRA_STREAM,
+                                    ArrayList(records.map { it.uri }),
+                                )
+                            }
+                        }
+                    }
+                context.startActivity(if (share) Intent.createChooser(intent, "分享文件") else intent)
+            }
+            .isSuccess
 
     fun outputFolderHint(kind: OutputKind): String {
         return when (kind) {

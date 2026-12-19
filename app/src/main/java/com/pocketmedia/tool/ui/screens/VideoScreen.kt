@@ -1,220 +1,180 @@
 package com.pocketmedia.tool.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.pocketmedia.tool.model.Formatters
-import com.pocketmedia.tool.model.VideoFpsPreset
-import com.pocketmedia.tool.model.VideoMode
-import com.pocketmedia.tool.model.VideoOutputFormat
-import com.pocketmedia.tool.model.VideoResolutionPreset
-import com.pocketmedia.tool.ui.MainViewModel
-import com.pocketmedia.tool.ui.components.FilePickerCard
-import com.pocketmedia.tool.ui.components.PrimaryActionButton
-import com.pocketmedia.tool.ui.components.SectionCard
-import com.pocketmedia.tool.ui.components.SplitControls
-import com.pocketmedia.tool.ui.components.SwitchRow
-import com.pocketmedia.tool.ui.components.TargetSizeSelector
-import kotlin.math.max
-import kotlin.math.roundToInt
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.*
+import com.pocketmedia.tool.model.*
+import com.pocketmedia.tool.ui.*
+import com.pocketmedia.tool.ui.components.*
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VideoScreen(vm: MainViewModel) {
-    val file by vm.videoFile.collectAsState()
-    val info by vm.videoInfo.collectAsState()
-    val cfg by vm.videoConfig.collectAsState()
-
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri -> vm.setVideoFile(uri) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        FilePickerCard(
-            title = "选择视频",
-            files = listOfNotNull(file),
-            buttonLabel = if (file == null) "选择视频" else "更换视频",
-            hint = "支持 MP4、MOV、MKV、AVI、FLV、WebM、3GP 等；结果保存至相册 Movies/PocketMedia",
-            onPick = { picker.launch(arrayOf("video/*")) },
-            onClear = { vm.setVideoFile(null) }
-        )
-
-        if (info != null && info!!.durationMs > 0) {
-            SectionCard(title = "原视频信息") {
-                val i = info!!
-                Text(
-                    text = buildString {
-                        append("时长：${Formatters.formatDuration(i.durationMs)}")
-                        if (i.width > 0 && i.height > 0) append("  ·  ${i.width}×${i.height}")
-                        if (i.bitRateBps > 0) append("  ·  ${i.bitRateBps / 1000} kbps")
-                    },
-                    style = MaterialTheme.typography.bodyMedium
+fun VideoScreen(d: Draft) {
+    val c = d.video
+    val split = c.mode == VideoMode.SPLIT
+    val target = c.mode == VideoMode.TARGET_SIZE
+    val extract = c.mode == VideoMode.CONVERT && c.outputFormat.isAudioOnly
+    val formats =
+        VideoOutputFormat.entries.filter {
+            if (extract) it.isAudioOnly
+            else !it.isAudioOnly && (!(target || split) || it != VideoOutputFormat.WEBM_VP9)
+        }
+    Panel {
+        Choices(
+            listOf("转格式", "压缩", "分段", "提取音频"),
+            when {
+                extract -> "提取音频"
+                target -> "压缩"
+                split -> "分段"
+                else -> "转格式"
+            },
+        ) { mode ->
+            val out =
+                when {
+                    mode == "提取音频" -> VideoOutputFormat.EXTRACT_MP3
+                    c.outputFormat.isAudioOnly ||
+                        (mode != "转格式" && c.outputFormat == VideoOutputFormat.WEBM_VP9) ->
+                        VideoOutputFormat.MP4_H264
+                    else -> c.outputFormat
+                }
+            d.video =
+                c.copy(
+                    mode =
+                        when (mode) {
+                            "压缩" -> VideoMode.TARGET_SIZE
+                            "分段" -> VideoMode.SPLIT
+                            else -> VideoMode.CONVERT
+                        },
+                    outputFormat = out,
                 )
-            }
         }
-
-        SectionCard(title = "处理模式") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VideoMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = cfg.mode == mode,
-                        onClick = { vm.updateVideoConfig { it.copy(mode = mode) } },
-                        label = { Text(mode.label) }
-                    )
+        if (split) SplitOptions(d)
+        if (!split || !c.losslessSplit) {
+            Pick(
+                "输出格式",
+                formats,
+                c.outputFormat,
+                { it.label.replace("仅提取音频 ", "").replace(" 兼容性最佳", "").replace(" 体积更小", "") },
+            ) {
+                d.video = c.copy(outputFormat = it)
+            }
+            if (target) {
+                Target(c.targetSizeBytes, 256) { d.video = c.copy(targetSizeBytes = it) }
+                Small("大小为估算值，过小时会提示实际输出大小。")
+            }
+            if (!extract && !split)
+                Pick("分辨率上限", VideoResolutionPreset.entries, c.resolution, { it.label }) {
+                    d.video = c.copy(resolution = it)
                 }
+            if (!target && !extract && (split || !hardware(c))) {
+                Scale("压缩强度 · 越低越清晰", c.crf, 16..36) { d.video = c.copy(crf = it) }
             }
         }
-
-        if (cfg.mode != VideoMode.SPLIT || !cfg.losslessSplit) {
-            SectionCard(title = "输出格式") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VideoOutputFormat.entries
-                        .filter { cfg.mode != VideoMode.TARGET_SIZE || !it.isAudioOnly }
-                        .filter { cfg.mode != VideoMode.SPLIT || !it.isAudioOnly }
-                        .forEach { fmt ->
-                            FilterChip(
-                                selected = cfg.outputFormat == fmt,
-                                onClick = { vm.updateVideoConfig { it.copy(outputFormat = fmt) } },
-                                label = { Text(fmt.label) }
-                            )
-                        }
+    }
+    if (
+        !split &&
+            (!extract ||
+                c.outputFormat in
+                    listOf(VideoOutputFormat.EXTRACT_AAC, VideoOutputFormat.EXTRACT_MP3))
+    ) {
+        Advanced {
+            if (!extract) {
+                Pick("帧率上限", VideoFpsPreset.entries, c.fps, { it.label }) {
+                    d.video = c.copy(fps = it)
                 }
-            }
-        }
-
-        when (cfg.mode) {
-            VideoMode.CONVERT -> {
-                if (!cfg.outputFormat.isAudioOnly) {
-                    SectionCard(title = "画质与编码参数") {
-                        Text("分辨率", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VideoResolutionPreset.entries.forEach { res ->
-                                FilterChip(
-                                    selected = cfg.resolution == res,
-                                    onClick = { vm.updateVideoConfig { it.copy(resolution = res) } },
-                                    label = { Text(res.label) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("帧率", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VideoFpsPreset.entries.forEach { fps ->
-                                FilterChip(
-                                    selected = cfg.fps == fps,
-                                    onClick = { vm.updateVideoConfig { it.copy(fps = fps) } },
-                                    label = { Text(fps.label) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("CRF 画质因子（越小越清晰、体积越大）：${cfg.crf}", style = MaterialTheme.typography.bodyMedium)
-                        Slider(
-                            value = cfg.crf.toFloat(),
-                            onValueChange = { v -> vm.updateVideoConfig { it.copy(crf = v.roundToInt()) } },
-                            valueRange = 18f..32f
-                        )
-                        SwitchRow(
-                            label = "优先硬件加速编码 (Media3)",
-                            subtitle = "更省电更快；如遇格式不支持会自动回退 FFmpeg",
-                            checked = cfg.preferHardwareEncoder,
-                            onCheckedChange = { c -> vm.updateVideoConfig { it.copy(preferHardwareEncoder = c) } }
-                        )
+                if (target && c.resolution == VideoResolutionPreset.ORIGINAL)
+                    Toggle("按大小自动调整分辨率", c.autoDownscaleForTarget) {
+                        d.video = c.copy(autoDownscaleForTarget = it)
                     }
-                }
-            }
-
-            VideoMode.TARGET_SIZE -> {
-                SectionCard(title = "目标体积控制（≤ 目标大小）") {
-                    TargetSizeSelector(
-                        label = "输出上限",
-                        currentBytes = cfg.targetSizeBytes,
-                        presetsMb = listOf(5.0, 10.0, 20.0, 25.0, 50.0, 100.0),
-                        onSelectBytes = { b -> vm.updateVideoConfig { it.copy(targetSizeBytes = b) } }
-                    )
-
-                    val durSec = (info?.durationMs ?: 0L) / 1000.0
-                    if (durSec > 0.5) {
-                        val estTotalKbps = ((cfg.targetSizeBytes * 8.0 * 0.91) / durSec / 1000.0).roundToInt()
-                        val estVideoKbps = max(60, estTotalKbps - cfg.audioBitrateKbps)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "估算可用码率：约 $estVideoKbps kbps（画面）+ ${cfg.audioBitrateKbps} kbps（音频）" +
-                                if (estVideoKbps < 800) "\n⚠️ 目标码率较低，建议允许自动降分辨率避免马赛克" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (estVideoKbps < 800) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                if (c.outputFormat.extension == "mp4" && c.fps == VideoFpsPreset.ORIGINAL)
+                    Toggle("优先硬件加速", c.preferHardwareEncoder, "由设备决定编码质量，不支持时转为软件编码") {
+                        d.video = c.copy(preferHardwareEncoder = it)
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SwitchRow(
-                        label = "码率偏低时自动降分辨率",
-                        subtitle = "避免用超低码率强行压 4K/1080p 导致严重糊屏",
-                        checked = cfg.autoDownscaleForTarget,
-                        onCheckedChange = { c -> vm.updateVideoConfig { it.copy(autoDownscaleForTarget = c) } }
-                    )
-                    SwitchRow(
-                        label = "先尝试硬件加速快速压制",
-                        subtitle = "如果硬编体积略超目标，会自动改用 FFmpeg 2-pass 精确重压",
-                        checked = cfg.preferHardwareEncoder,
-                        onCheckedChange = { c -> vm.updateVideoConfig { it.copy(preferHardwareEncoder = c) } }
-                    )
-                }
             }
-
-            VideoMode.SPLIT -> {
-                SectionCard(title = "视频分段设置") {
-                    SplitControls(
-                        splitMode = cfg.splitMode,
-                        totalDurationMs = info?.durationMs ?: 0L,
-                        startMs = cfg.startMs,
-                        endMs = cfg.endMs,
-                        segmentDurationSec = cfg.segmentDurationSec,
-                        segmentCount = cfg.segmentCount,
-                        segmentMaxSizeBytes = cfg.segmentMaxSizeBytes,
-                        losslessSplit = cfg.losslessSplit,
-                        onChangeMode = { m -> vm.updateVideoConfig { it.copy(splitMode = m) } },
-                        onChangeRange = { s, e -> vm.updateVideoConfig { it.copy(startMs = s, endMs = e) } },
-                        onChangeDurationSec = { d -> vm.updateVideoConfig { it.copy(segmentDurationSec = d) } },
-                        onChangeCount = { n -> vm.updateVideoConfig { it.copy(segmentCount = n) } },
-                        onChangeMaxSizeBytes = { b -> vm.updateVideoConfig { it.copy(segmentMaxSizeBytes = b) } },
-                        onChangeLossless = { l -> vm.updateVideoConfig { it.copy(losslessSplit = l) } }
-                    )
+            if (!hardware(c) && c.outputFormat != VideoOutputFormat.WEBM_VP9)
+                Pick(
+                    "音频码率",
+                    listOf(64, 96, 128, 160, 192, 256, 320),
+                    c.audioBitrateKbps,
+                    { "$it kbps" },
+                ) {
+                    d.video = c.copy(audioBitrateKbps = it)
                 }
+        }
+    }
+}
+
+private fun hardware(c: VideoTaskConfig) =
+    c.preferHardwareEncoder && c.outputFormat.extension == "mp4" && c.fps == VideoFpsPreset.ORIGINAL
+
+@Composable
+fun SplitOptions(d: Draft) {
+    val video = d.tool == MediaTab.VIDEO
+    val a = d.audio
+    val v = d.video
+    val mode = if (video) v.splitMode else a.splitMode
+    Pick("分段方式", SplitMode.entries, mode, { it.label }) {
+        if (video) d.video = v.copy(splitMode = it) else d.audio = a.copy(splitMode = it)
+    }
+    when (mode) {
+        SplitMode.RANGE -> {
+            val start = if (video) v.startMs else a.startMs
+            val end = if (video) v.endMs else a.endMs
+            val max = d.info?.durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
+            fun label(t: Long) =
+                java.math.BigDecimal.valueOf(t, 3).stripTrailingZeros().toPlainString()
+            Entry(
+                "开始时间",
+                label(start),
+                "秒",
+                "秒数或 分:秒，须早于结束时间",
+                true,
+                { Formatters.parseTimeToMs(it)?.let { x -> x <= end - 100 } == true },
+            ) {
+                val ms = Formatters.parseTimeToMs(it)!!
+                if (video) d.video = v.copy(startMs = ms) else d.audio = a.copy(startMs = ms)
+            }
+            Entry(
+                "结束时间",
+                label(end),
+                "秒",
+                "须在文件时长内，片段至少 0.1 秒",
+                true,
+                { Formatters.parseTimeToMs(it)?.let { x -> x in (start + 100)..max } == true },
+            ) {
+                val ms = Formatters.parseTimeToMs(it)!!
+                if (video) d.video = v.copy(endMs = ms) else d.audio = a.copy(endMs = ms)
             }
         }
-
-        PrimaryActionButton(
-            text = if (file == null) "请先选择视频" else "开始处理视频",
-            enabled = file != null,
-            onClick = { vm.startVideoTask() }
-        )
-        Spacer(modifier = Modifier.height(16.dp))
+        SplitMode.BY_COUNT ->
+            NumberLine("均分段数", if (video) v.segmentCount else a.segmentCount, 2..50, "段") {
+                if (video) d.video = v.copy(segmentCount = it)
+                else d.audio = a.copy(segmentCount = it)
+            }
+        SplitMode.BY_DURATION ->
+            NumberLine(
+                "每段时长",
+                if (video) v.segmentDurationSec else a.segmentDurationSec,
+                1..86400,
+                "秒",
+            ) {
+                if (video) d.video = v.copy(segmentDurationSec = it)
+                else d.audio = a.copy(segmentDurationSec = it)
+            }
+        SplitMode.BY_MAX_SIZE ->
+            Target(
+                if (video) v.segmentMaxSizeBytes else a.segmentMaxSizeBytes,
+                if (video) 256 else 32,
+                "每段大小（估算）",
+            ) {
+                if (video) d.video = v.copy(segmentMaxSizeBytes = it)
+                else d.audio = a.copy(segmentMaxSizeBytes = it)
+            }
+    }
+    Toggle("快速无损切分", if (video) v.losslessSplit else a.losslessSplit, "保留原格式，切点可能有偏差。关闭后重新编码。") {
+        if (video) d.video = v.copy(losslessSplit = it) else d.audio = a.copy(losslessSplit = it)
     }
 }

@@ -7,13 +7,20 @@ plugins {
 android {
     namespace = "com.pocketmedia.tool"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
+
+    val pocketVersion = providers.gradleProperty("pocketVersion").getOrElse("2.0.0")
+    val parts = pocketVersion.split(".").map(String::toInt)
+    require(parts.size == 3 && parts[0] in 2..9999 && parts.drop(1).all { it in 0..99 })
+    require(parts.joinToString(".") == pocketVersion)
 
     defaultConfig {
-        applicationId = "com.pocketmedia.tool"
+        applicationId = "com.pocketmedia.studio"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName = pocketVersion
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -30,17 +37,38 @@ android {
         }
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            // 自用/朋友间分发：直接复用 debug 签名，开箱即装
-            signingConfig = signingConfigs.getByName("debug")
+    val releaseStore = providers.environmentVariable("POCKET_KEYSTORE").orNull
+    val localBeta = rootProject.file("private-signing/beta.keystore")
+    signingConfigs {
+        if (localBeta.isFile) create("localPreview") {
+            initWith(getByName("debug"))
+            storeFile = localBeta
+        }
+        if (releaseStore != null) create("distribution") {
+            storeFile = file(releaseStore)
+            storePassword = providers.environmentVariable("POCKET_STORE_PASSWORD").get()
+            keyAlias = "pocket"
+            keyPassword = storePassword
         }
     }
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
+        release {
+            isMinifyEnabled = false
+            if (releaseStore != null) signingConfig = signingConfigs.getByName("distribution")
+        }
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            signingConfig = signingConfigs.getByName(if (localBeta.isFile) "localPreview" else "debug")
+            matchingFallbacks += "release"
+        }
+    }
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -77,6 +105,14 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(platform("androidx.compose:compose-bom:2026.05.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
@@ -101,4 +137,11 @@ dependencies {
 
     // FFmpegKit Full GPL 维护分支 (含 x264 / x265 / AAC / Opus / MP3 / FLAC, 16KB 页对齐)
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:8.1.9")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    systemProperty("robolectric.dependency.repo.id", "central")
+    systemProperty("user.home", System.getProperty("user.home"))
+    maxHeapSize = "2g"
 }

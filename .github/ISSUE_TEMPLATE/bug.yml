@@ -1,0 +1,28 @@
+name: 反馈问题
+description: 帮助定位转换、保存或更新问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: 此处公开可见。请勿填写私人资料、文件名、位置或上传原始媒体。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本、安卓版本和手机型号
+      placeholder: "例如 2.0.0 / Android 15 / 小米"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 做了哪些操作
+      description: 请描述文件格式、大小、设置和复现步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期和实际结果
+      description: 可以复制不含个人信息的错误提示。
+    validations:
+      required: true

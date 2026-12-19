@@ -9,42 +9,42 @@ enum class MediaTab(val label: String) {
     RAW("RAW"),
     VIDEO("视频"),
     AUDIO("音频"),
-    TASKS("任务")
+    TASKS("任务"),
 }
 
 enum class OutputImageFormat(
     val label: String,
     val extension: String,
     val mimeType: String,
-    val supportsLossyQuality: Boolean
+    val supportsLossyQuality: Boolean,
 ) {
     JPEG("JPEG", "jpg", "image/jpeg", true),
     WEBP("WebP", "webp", "image/webp", true),
     PNG("PNG (无损)", "png", "image/png", false),
-    AVIF("AVIF", "avif", "image/avif", true)
+    AVIF("AVIF", "avif", "image/avif", true),
 }
 
 enum class ImageMode(val label: String) {
     CONVERT_COMPRESS("转换 / 压缩"),
-    SLICE_LONG("长图切片")
+    SLICE_LONG("长图切片"),
 }
 
 enum class ImageSliceMode(val label: String) {
     BY_ASPECT("按比例切"),
     BY_COUNT("均分 N 张"),
-    BY_HEIGHT("按高度像素")
+    BY_HEIGHT("按高度像素"),
 }
 
 enum class RawDecodeMode(val label: String, val description: String) {
     AUTO_DEVELOP("完整显影 (推荐)", "LibRaw 0.22.3 去马赛克 + 自动色调优化"),
-    EMBEDDED_FIRST("极速预览优先", "优先提取内嵌 JPEG，失败或太小则自动完整解码")
+    EMBEDDED_FIRST("极速预览优先", "优先提取内嵌 JPEG，失败或太小则自动完整解码"),
 }
 
 enum class VideoOutputFormat(
     val label: String,
     val extension: String,
     val mimeType: String,
-    val isAudioOnly: Boolean = false
+    val isAudioOnly: Boolean = false,
 ) {
     MP4_H264("MP4 (H.264 兼容性最佳)", "mp4", "video/mp4"),
     MP4_HEVC("MP4 (H.265 体积更小)", "mp4", "video/mp4"),
@@ -54,59 +54,59 @@ enum class VideoOutputFormat(
     EXTRACT_MP3("仅提取音频 (MP3)", "mp3", "audio/mpeg", true),
     EXTRACT_AAC("仅提取音频 (M4A/AAC)", "m4a", "audio/mp4", true),
     EXTRACT_FLAC("仅提取音频 (FLAC 无损)", "flac", "audio/flac", true),
-    EXTRACT_WAV("仅提取音频 (WAV)", "wav", "audio/wav", true)
+    EXTRACT_WAV("仅提取音频 (WAV)", "wav", "audio/wav", true),
 }
 
 enum class VideoMode(val label: String) {
     CONVERT("格式转换 / 压缩"),
     TARGET_SIZE("≤ 目标大小"),
-    SPLIT("分段切分")
+    SPLIT("分段切分"),
 }
 
 enum class VideoResolutionPreset(val label: String, val maxLongEdge: Int) {
     ORIGINAL("保持原画", 0),
     P1080("1080p", 1920),
     P720("720p", 1280),
-    P480("480p", 854)
+    P480("480p", 854),
 }
 
 enum class VideoFpsPreset(val label: String, val fps: Int) {
     ORIGINAL("原帧率", 0),
     FPS30("30 fps", 30),
-    FPS24("24 fps", 24)
+    FPS24("24 fps", 24),
 }
 
 enum class SplitMode(val label: String) {
     RANGE("截取时间段"),
     BY_DURATION("按每段时长"),
     BY_COUNT("均分 N 段"),
-    BY_MAX_SIZE("按每段大小")
+    BY_MAX_SIZE("按每段大小"),
 }
 
 enum class AudioOutputFormat(
     val label: String,
     val extension: String,
     val mimeType: String,
-    val isLossless: Boolean
+    val isLossless: Boolean,
 ) {
     AAC("AAC (M4A)", "m4a", "audio/mp4", false),
     MP3("MP3", "mp3", "audio/mpeg", false),
     OPUS("Opus (OGG)", "ogg", "audio/ogg", false),
     FLAC("FLAC (无损)", "flac", "audio/flac", true),
-    WAV("WAV (PCM)", "wav", "audio/wav", true)
+    WAV("WAV (PCM)", "wav", "audio/wav", true),
 }
 
 enum class AudioMode(val label: String) {
     CONVERT("格式转换"),
     TARGET_SIZE("≤ 目标大小"),
-    SPLIT("分段切分")
+    SPLIT("分段切分"),
 }
 
 data class SelectedFile(
     val uri: Uri,
     val displayName: String,
     val sizeBytes: Long,
-    val mimeType: String?
+    val mimeType: String?,
 )
 
 data class MediaInfo(
@@ -120,7 +120,7 @@ data class MediaInfo(
     val sampleRate: Int = 0,
     val channels: Int = 0,
     val bitRateBps: Long = 0L,
-    val rotation: Int = 0
+    val rotation: Int = 0,
 )
 
 data class RawInfo(
@@ -132,7 +132,7 @@ data class RawInfo(
     val thumbWidth: Int = 0,
     val thumbHeight: Int = 0,
     val thumbIsJpeg: Boolean = false,
-    val error: String = ""
+    val error: String = "",
 )
 
 data class ImageTaskConfig(
@@ -142,13 +142,13 @@ data class ImageTaskConfig(
     val enableTargetSize: Boolean = false,
     val targetSizeBytes: Long = 2L * 1024L * 1024L,
     val maxLongEdge: Int = 0,
-    val keepExif: Boolean = true,
+    val keepExif: Boolean = false,
     val keepGps: Boolean = false,
     val sliceMode: ImageSliceMode = ImageSliceMode.BY_ASPECT,
     val sliceAspectWidth: Int = 9,
     val sliceAspectHeight: Int = 16,
     val sliceCount: Int = 3,
-    val sliceHeightPx: Int = 1920
+    val sliceHeightPx: Int = 1920,
 )
 
 data class RawTaskConfig(
@@ -161,8 +161,8 @@ data class RawTaskConfig(
     val enableTargetSize: Boolean = false,
     val targetSizeBytes: Long = 5L * 1024L * 1024L,
     val maxLongEdge: Int = 0,
-    val keepExif: Boolean = true,
-    val keepGps: Boolean = false
+    val keepExif: Boolean = false,
+    val keepGps: Boolean = false,
 )
 
 data class VideoTaskConfig(
@@ -171,7 +171,7 @@ data class VideoTaskConfig(
     val crf: Int = 23,
     val resolution: VideoResolutionPreset = VideoResolutionPreset.ORIGINAL,
     val fps: VideoFpsPreset = VideoFpsPreset.ORIGINAL,
-    val preferHardwareEncoder: Boolean = true,
+    val preferHardwareEncoder: Boolean = false,
     val targetSizeBytes: Long = 25L * 1024L * 1024L,
     val autoDownscaleForTarget: Boolean = true,
     val splitMode: SplitMode = SplitMode.BY_DURATION,
@@ -181,7 +181,7 @@ data class VideoTaskConfig(
     val segmentCount: Int = 3,
     val segmentMaxSizeBytes: Long = 20L * 1024L * 1024L,
     val losslessSplit: Boolean = true,
-    val audioBitrateKbps: Int = 128
+    val audioBitrateKbps: Int = 128,
 )
 
 data class AudioTaskConfig(
@@ -189,7 +189,7 @@ data class AudioTaskConfig(
     val outputFormat: AudioOutputFormat = AudioOutputFormat.AAC,
     val bitrateKbps: Int = 192,
     val sampleRate: Int = 0, // 0 = 原样
-    val channels: Int = 0,   // 0 = 原样, 1 = 单声道, 2 = 立体声
+    val channels: Int = 0, // 0 = 原样, 1 = 单声道, 2 = 立体声
     val targetSizeBytes: Long = 5L * 1024L * 1024L,
     val splitMode: SplitMode = SplitMode.BY_DURATION,
     val startMs: Long = 0L,
@@ -197,7 +197,7 @@ data class AudioTaskConfig(
     val segmentDurationSec: Int = 60,
     val segmentCount: Int = 3,
     val segmentMaxSizeBytes: Long = 5L * 1024L * 1024L,
-    val losslessSplit: Boolean = true
+    val losslessSplit: Boolean = true,
 )
 
 sealed interface MediaTaskRequest {
@@ -209,41 +209,44 @@ sealed interface MediaTaskRequest {
         override val id: String = UUID.randomUUID().toString(),
         override val title: String,
         override val files: List<SelectedFile>,
-        val config: ImageTaskConfig
+        val config: ImageTaskConfig,
     ) : MediaTaskRequest
 
     data class RawBatch(
         override val id: String = UUID.randomUUID().toString(),
         override val title: String,
         override val files: List<SelectedFile>,
-        val config: RawTaskConfig
+        val config: RawTaskConfig,
     ) : MediaTaskRequest
 
     data class VideoJob(
         override val id: String = UUID.randomUUID().toString(),
         override val title: String,
         override val files: List<SelectedFile>,
-        val config: VideoTaskConfig
+        val config: VideoTaskConfig,
     ) : MediaTaskRequest
 
     data class AudioBatch(
         override val id: String = UUID.randomUUID().toString(),
         override val title: String,
         override val files: List<SelectedFile>,
-        val config: AudioTaskConfig
+        val config: AudioTaskConfig,
     ) : MediaTaskRequest
 }
 
 enum class TaskStatus {
+    QUEUED,
     RUNNING,
     SUCCESS,
     PARTIAL,
     FAILED,
-    CANCELLED
+    CANCELLED,
 }
 
 enum class OutputKind {
-    IMAGE, VIDEO, AUDIO
+    IMAGE,
+    VIDEO,
+    AUDIO,
 }
 
 data class OutputFileRecord(
@@ -252,7 +255,7 @@ data class OutputFileRecord(
     val mimeType: String,
     val sizeBytes: Long,
     val kind: OutputKind,
-    val note: String = ""
+    val note: String = "",
 )
 
 data class TaskRecord(
@@ -266,7 +269,7 @@ data class TaskRecord(
     val outputs: List<OutputFileRecord> = emptyList(),
     val warnings: List<String> = emptyList(),
     val errorMessage: String? = null,
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
 )
 
 object Formatters {
@@ -293,28 +296,19 @@ object Formatters {
     }
 
     fun parseTimeToMs(text: String): Long? {
-        val cleaned = text.trim()
-        if (cleaned.isEmpty()) return null
-        val parts = cleaned.split(":")
-        return try {
-            when (parts.size) {
-                1 -> (parts[0].toDouble() * 1000.0).toLong().coerceAtLeast(0L)
-                2 -> {
-                    val m = parts[0].toLong()
-                    val s = parts[1].toDouble()
-                    ((m * 60 + s) * 1000.0).toLong().coerceAtLeast(0L)
-                }
-                3 -> {
-                    val h = parts[0].toLong()
-                    val m = parts[1].toLong()
-                    val s = parts[2].toDouble()
-                    ((h * 3600 + m * 60 + s) * 1000.0).toLong().coerceAtLeast(0L)
-                }
-                else -> null
-            }
-        } catch (_: NumberFormatException) {
-            null
+        val parts = text.trim().split(':')
+        if (parts.size !in 1..3 || !parts.last().matches(Regex("[0-9]{1,7}([.][0-9]{1,3})?")))
+            return null
+        val seconds = parts.last().toDouble()
+        if (parts.size > 1 && seconds >= 60) return null
+        var ms = Math.round(seconds * 1000)
+        for ((i, field) in parts.dropLast(1).asReversed().withIndex()) {
+            if (!field.matches(Regex("[0-9]{1,6}"))) return null
+            val n = field.toLong()
+            if (i == 0 && parts.size == 3 && n >= 60) return null
+            ms += n * if (i == 0) 60_000L else 3_600_000L
         }
+        return ms
     }
 
     fun formatRatioChange(inputBytes: Long, outputBytes: Long): String {

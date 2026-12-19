@@ -6,27 +6,37 @@ import org.json.JSONObject
 
 object RawNative {
 
-    val isLoaded: Boolean = try {
-        System.loadLibrary("pocketraw")
-        true
-    } catch (_: UnsatisfiedLinkError) {
-        false
-    }
+    val isLoaded: Boolean =
+        try {
+            System.loadLibrary("pocketraw")
+            true
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
 
     external fun nativeGetVersion(): String
+
     external fun nativeInspect(inputPath: String): String
-    external fun nativeExtractEmbeddedJpeg(inputPath: String, outputPath: String, minWidth: Int): Int
+
+    external fun nativeExtractEmbeddedJpeg(
+        inputPath: String,
+        outputPath: String,
+        minWidth: Int,
+    ): Int
+
     external fun nativeDecodeToBitmap(
         inputPath: String,
         useAutoEnhance: Boolean,
         useHalfSize: Boolean,
         useCameraWb: Boolean,
-        outError: IntArray
+        outError: IntArray,
     ): Bitmap?
+
     external fun nativeErrorMessage(code: Int): String
 
     fun version(): String {
-        return if (isLoaded) runCatching { nativeGetVersion() }.getOrDefault("unavailable") else "未加载"
+        return if (isLoaded) runCatching { nativeGetVersion() }.getOrDefault("unavailable")
+        else "未加载"
     }
 
     fun inspect(inputPath: String): RawInfo {
@@ -44,7 +54,7 @@ object RawNative {
                     height = json.optInt("height"),
                     thumbWidth = json.optInt("thumbWidth"),
                     thumbHeight = json.optInt("thumbHeight"),
-                    thumbIsJpeg = json.optBoolean("thumbIsJpeg")
+                    thumbIsJpeg = json.optBoolean("thumbIsJpeg"),
                 )
             }
         } catch (e: Exception) {
