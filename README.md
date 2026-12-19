@@ -2,7 +2,7 @@
 
 在安卓手机上处理照片、相机原片、视频和音频。媒体在本机转换，无需账号。打开时默认向 GitHub 检查正式版，可在设置关闭。
 
-[下载 2.3 Beta APK](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.3.0-beta/PocketMediaTool-v2.3.0-beta.apk) · [版本说明与校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0-beta) · Android 8.0 或更高版本，ARM64 处理器。
+[下载 2.3 正式版 APK](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.3.0/PocketMediaTool-v2.3.0.apk) · [发布说明、源码和校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0) · Android 8.0 或更高版本，ARM64 处理器。
 
 ## 从哪里开始
 
@@ -31,8 +31,9 @@
 
 ## 安装与更新
 
-- 测试版在桌面显示为「格式转换 Beta」。已安装 [2.2 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.2.0-beta) 或 [2.1 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.1.0-beta) 的用户可以直接下载安装上方的 2.3 Beta 更新，保留记录。原版 1.0、Beta 和新版正式版是三个独立应用，记录不互通。
-- 从 2.1 开始，启动时只检查 GitHub 正式发布，预发布的 Beta 需手动下载。发现新正式版后可以查看说明、下载 APK、稍后再看或跳过此版。浏览器下载后由本人打开文件并确认安装。设置可关闭启动检查、手动检查或单独开启每日通知。[最新正式发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/latest) 可能仍指向 1.0。
+- **第一次安装正式版**　桌面图标名称为「格式转换」。它与原版 1.0、Beta 各自独立。无需卸载旧应用，旧记录和设置保留在原应用内。已导出到公共目录的文件可从系统相册或文件管理器查看。
+- **从 2.1、2.2 或 2.3 Beta 切换**　在「设置 → 检查更新」查找正式版，点下载后按安卓提示打开并安装 APK。安装完成后使用「格式转换」图标。若只想更新测试版，可手动下载 [2.3 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0-beta)。
+- **后续更新**　正式版默认在启动时查询 GitHub 的[最新正式发布](https://github.com/BiancaAttagina/PocketMediaTool/releases/latest)。发现新版后可下载、稍后再看或跳过该版。设置中可关闭启动检查、手动检查或开启每日提醒。更新需要用户确认安装。
 - 不需要开启全相册读取权限。Android 8 和 9 导出时需要写入权限。图片默认不复制拍摄位置和 EXIF。其他媒体可能自带元数据，分享前请检查。
 - 反馈请提供版本、安卓版本、操作和报错。GitHub Issues 公开可见，避免上传原片和个人资料。
 
@@ -42,9 +43,13 @@
 
 ```sh
 bash scripts/prepare-native.sh
-./gradlew testDebugUnitTest lintBeta assembleBeta
+./gradlew testDebugUnitTest lintRelease assembleRelease
 ```
 
-测试包位于 `app/build/outputs/apk/beta/app-beta.apk`。在专用 Android 10+ ARM64 测试设备上运行 `./gradlew connectedDebugAndroidTest`。设备测试创建合成媒体并清理测试输出。界面截图位于 `app/build/previews/`。
+未配置个人签名时，正式构建输出 `app/build/outputs/apk/release/app-release-unsigned.apk`。本地试用可运行 `./gradlew assembleDebug`。在专用 Android 10+ ARM64 测试设备上运行 `./gradlew connectedDebugAndroidTest`。设备测试创建合成媒体并清理测试输出。界面截图位于 `app/build/previews/`。
 
-[应用审查与验证](docs/audit.md) · [签名、分发与升级](docs/release.md) · [组件许可](app/src/main/assets/notices/)
+[构建与对应源码](docs/source.md) · [2.0 历史审查](docs/audit.md) · [签名、分发与升级](docs/release.md) · [组件许可](app/src/main/assets/notices/)
+
+## 许可
+
+从 2.3.0 正式版起，项目自有代码按 [GNU GPL 第 3 版](LICENSE) 授权（GPL-3.0-only）。第三方代码和素材保留各自的许可、作者信息和版权声明。程序不附带任何担保。

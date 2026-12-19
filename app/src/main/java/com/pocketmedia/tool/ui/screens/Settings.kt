@@ -122,7 +122,11 @@ fun Settings(vm: MainViewModel) {
             Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
         )
     }
-    if (notices) Licenses({ notices = false }, { open(REPO) })
+    if (notices)
+        Licenses({ notices = false }) {
+            val version = BuildConfig.VERSION_NAME
+            open(if (BuildConfig.DEBUG) REPO else "$RELEASES/tag/v$version")
+        }
     if (help)
         AlertDialog(
             onDismissRequest = { help = false },
@@ -158,14 +162,14 @@ private fun Licenses(close: () -> Unit, repo: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = { back() },
-        title = { Heading(selected?.removeSuffix(".txt") ?: "开源组件") },
+        title = { Heading(selected?.removeSuffix(".txt") ?: "源代码与开源许可") },
         text = {
             key(selected) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     val name = selected
                     if (name == null) {
-                        Line("GitHub 源代码", icon = Icons.Rounded.Code, action = repo)
-                        Small("FFmpegKit Full GPL 8.1.9 · LibRaw 0.22.3 · AndroidX")
+                        Line("本版本的源代码", icon = Icons.Rounded.Code, action = repo)
+                        Small("格式转换 · GPLv3\nFFmpegKit Full GPL 8.1.9 · LibRaw 0.22.3 · AndroidX")
                         names.forEach { file ->
                             Line(file.removeSuffix(".txt"), action = { selected = file })
                         }
@@ -174,7 +178,11 @@ private fun Licenses(close: () -> Unit, repo: () -> Unit) {
                             remember(name) {
                                 assets.open("notices/$name").bufferedReader().use { it.readText() }
                             }
-                        Small(license)
+                        remember(license) { license.split("\n\n────────────\n\n") }
+                            .forEachIndexed { index, section ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                                Small(section)
+                            }
                     }
                 }
             }

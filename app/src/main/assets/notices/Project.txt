@@ -1,0 +1,15 @@
+格式转换
+Copyright (C) 2026 BiancaAttagina and contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+自 2.3.0 正式版起，本项目的自有代码按 GNU 通用公共许可证第 3 版发布。你可依照该许可运行、研究、修改和再分发程序。程序不附带任何担保。完整许可见本页的 FFmpegKit-GPL-3.0 条目。第三方代码和素材保留各自的版权声明和许可。
+
+在「本版本的源代码」中可下载对应源码、构建脚本和依赖说明。原始仓库位于 https://github.com/BiancaAttagina/PocketMediaTool 。
+
+This program is free software. You can redistribute it and/or modify it under the terms of the GNU General Public License version 3 as published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for details.
+
+You should have received a copy of the GNU General Public License along with this program. If not, see https://www.gnu.org/licenses/.
+
+FFmpegKit Full GPL 8.1.9 includes FFmpeg 8.1.3 with GPL components. The native source archives include the upstream build scripts, patches, copyright notices and license texts. LibRaw 0.22.3 is used under the GNU Lesser General Public License v2.1. Other included works retain their own notices and licenses.

@@ -5,6 +5,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.drawToBitmap
 import com.pocketmedia.tool.model.*
+import com.pocketmedia.tool.engine.apkUrl
+import com.pocketmedia.tool.engine.releaseTag
+import com.pocketmedia.tool.engine.shouldOffer
 import com.pocketmedia.tool.ui.*
 import java.io.File
 import org.junit.Assert.*
@@ -53,6 +56,41 @@ class ScreenTest {
         org.junit.Assert.assertNull(
             com.pocketmedia.tool.engine.releaseTag(release("v2.0.1", "other.apk"))
         )
+    }
+
+    @Test
+    fun stableReleaseIsDiscoverableFromBetaWithoutSelfUpdates() {
+        val feed = org.json.JSONObject(
+            """{"tag_name":"v2.3.0","draft":false,"prerelease":false,
+                "assets":[{"name":"SHA256SUMS","size":120},
+                {"name":"PocketMediaTool-v2.3.0.apk","size":59000000}]}"""
+        )
+        val tag = requireNotNull(releaseTag(feed))
+        assertEquals("v2.3.0", tag)
+        assertEquals(
+            "https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.3.0/PocketMediaTool-v2.3.0.apk",
+            apkUrl(tag),
+        )
+        for (code in listOf(20100, 20200, 20300)) assertTrue(shouldOffer(tag, code, false, null))
+        assertFalse(shouldOffer(tag, 20300, true, null))
+        assertFalse(shouldOffer(tag, 20100, false, tag))
+        assertTrue(shouldOffer("v2.3.1", 20300, true, null))
+        assertNull(releaseTag(feed.put("draft", true)))
+        assertNull(releaseTag(feed.put("draft", false).put("prerelease", true)))
+    }
+
+    @Test
+    fun licensesAreAccessibleFromSettings() {
+        rule.onNodeWithContentDescription("设置").performClick()
+        rule.onNodeWithText("源代码与开源许可").performScrollTo().performClick()
+        rule.onNodeWithText("本版本的源代码").assertIsDisplayed()
+        rule.onNodeWithText("Project").performScrollTo().performClick()
+        rule.onNodeWithText("GPL-3.0-only", substring = true).assertExists()
+        rule.onNodeWithText("返回").performClick()
+        rule.onNodeWithText("FFmpeg-Notices").performScrollTo().performClick()
+        rule.onNodeWithText("FFmpeg n8.1.3", substring = true).assertExists()
+        rule.onNodeWithText("返回").performClick()
+        rule.onNodeWithText("关闭").performClick()
     }
 
     @Test
