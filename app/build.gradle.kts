@@ -132,6 +132,7 @@ dependencies {
     // Jetpack Media3 Transformer (硬件加速视频转码与裁剪)
     val media3Version = "1.11.1"
     implementation("androidx.media3:media3-transformer:$media3Version")
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-effect:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
 

@@ -11,14 +11,14 @@ import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -42,9 +42,10 @@ class MainActivity : ComponentActivity() {
                     2 -> true
                     else -> isSystemInDarkTheme()
                 }
-            LaunchedEffect(dark) {
+            val darkTop = dark || vm.page == Page.HOME
+            LaunchedEffect(dark, darkTop) {
                 val bars = SystemBarStyle.auto(0, 0) { dark }
-                enableEdgeToEdge(bars, bars)
+                enableEdgeToEdge(SystemBarStyle.auto(0, 0) { darkTop }, bars)
             }
             PocketMediaTheme(dark) { PocketMediaRoot(vm) }
         }
@@ -62,8 +63,7 @@ class MainActivity : ComponentActivity() {
 
     private fun route(intent: Intent) {
         if (intent.action == TaskRunnerService.OPEN_TASKS) {
-            vm.navigate(Page.TASKS)
-            vm.selectedTask = intent.getStringExtra("id")
+            intent.getStringExtra("id")?.let { vm.result(it) } ?: vm.navigate(Page.TASKS)
             return
         }
         // A share only opens the editor. Never consume a private URI or export without a tap.
@@ -120,16 +120,17 @@ class MainActivity : ComponentActivity() {
 fun PocketMediaRoot(vm: MainViewModel) {
     val tasks by vm.tasks.collectAsState()
     val state = remember { SnackbarHostState() }
-    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { vm.load(it) }
-    val video =
-        rememberLauncherForActivityResult(OpenDocument()) { it?.let { vm.load(listOf(it)) } }
+    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { vm.picked(it) }
+    val video = rememberLauncherForActivityResult(OpenDocument()) { vm.picked(listOfNotNull(it)) }
     val permission =
         rememberLauncherForActivityResult(RequestPermission()) { granted ->
             if (granted || Build.VERSION.SDK_INT >= 33) vm.submit()
             else vm.say("需要允许存储权限才能保存文件，请在设置中开启")
         }
-    fun pick() {
-        val tool = vm.draft.tool.takeIf { vm.page == Page.EDIT }
+    fun pick(op: Operation?) {
+        if (vm.loading) return
+        val tool = op?.type ?: vm.category
+        vm.preparePicker(tool, op)
         runCatching {
                 if (tool == MediaTab.VIDEO) video.launch(arrayOf("video/*"))
                 else
@@ -143,7 +144,10 @@ fun PocketMediaRoot(vm: MainViewModel) {
                         )
                     )
             }
-            .onFailure { vm.say("请先启用系统文件选择器") }
+            .onFailure {
+                vm.preparePicker(null, null)
+                vm.say("请先启用系统文件选择器")
+            }
     }
     fun submit() {
         val p =
@@ -196,127 +200,106 @@ fun PocketMediaRoot(vm: MainViewModel) {
         }
     }
     val edit = vm.page == Page.EDIT
-    BackHandler(vm.page != Page.HOME || vm.loading) { vm.navigate(Page.HOME) }
+    val home = vm.page == Page.HOME
+    BackHandler(!home || vm.loading || vm.input != null) { vm.back() }
     Scaffold(
         containerColor = colors.background,
         snackbarHost = { SnackbarHost(state) },
-        contentWindowInsets =
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            Surface(color = colors.surface) {
-                Column(Modifier.navigationBarsPadding().imePadding()) {
+            Surface(color = if (home) colors.surface else colors.background) {
+                Column(
+                    Modifier.navigationBarsPadding()
+                        .imePadding()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                        )
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (home) MediaDock(vm)
                     if (edit) {
-                        val empty = vm.draft.files.isEmpty()
-                        Button(
-                            onClick = { if (empty) pick() else submit() },
-                            enabled = !vm.loading,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                                    .heightIn(min = 54.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors =
-                                ButtonDefaults.buttonColors(
-                                    containerColor = colors.onSurface,
-                                    contentColor = colors.surface,
-                                ),
+                        val d = vm.draft
+                        Row(
+                            Modifier.widthIn(max = 680.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(if (empty) Icons.Rounded.Add else Icons.Rounded.FileDownload, null)
-                            Spacer(Modifier.width(9.dp))
-                            Text(
-                                when {
-                                    vm.loading -> "读取中…"
-                                    empty -> "选择文件"
-                                    else ->
-                                        "导出" +
-                                            if (vm.draft.files.size > 1) "（${vm.draft.files.size}）"
-                                            else ""
-                                },
-                                fontSize = 16.sp,
+                            val n = d.files.size
+                            val action =
+                                if (d.operation.trim) "导出片段"
+                                else if (d.operation == Operation.VIDEO_EXTRACT) "提取" else "导出"
+                            PrimaryAction(
+                                if (vm.loading) "正在读取…"
+                                else "$action ${d.outputName}" + if (n > 1) "  ·  $n 个" else "",
+                                enabled = !vm.loading && n > 0,
+                                action = ::submit,
                             )
-                        }
-                    } else {
-                        NavigationBar(
-                            containerColor = colors.surface,
-                            windowInsets = WindowInsets(0),
-                        ) {
-                            listOf(
-                                    Triple(Page.HOME, "转换", Icons.Outlined.SwapHoriz),
-                                    Triple(Page.TASKS, "记录", Icons.Outlined.History),
-                                    Triple(Page.SETTINGS, "设置", Icons.Outlined.Settings),
-                                )
-                                .forEach { (page, label, icon) ->
-                                    NavigationBarItem(
-                                        selected = vm.page == page,
-                                        colors =
-                                            NavigationBarItemDefaults.colors(
-                                                selectedIconColor = colors.primary,
-                                                selectedTextColor = colors.primary,
-                                                indicatorColor =
-                                                    androidx.compose.ui.graphics.Color.Transparent,
-                                                unselectedIconColor = colors.onSurfaceVariant,
-                                                unselectedTextColor = colors.onSurfaceVariant,
-                                            ),
-                                        onClick = { vm.navigate(page) },
-                                        icon = {
-                                            val n = tasks.count { it.active }
-                                            if (page == Page.TASKS && n > 0)
-                                                BadgedBox(
-                                                    badge = { Badge { Text(n.toString()) } }
-                                                ) {
-                                                    Icon(icon, null)
-                                                }
-                                            else Icon(icon, null)
-                                        },
-                                        label = { Text(label, fontSize = 13.sp) },
-                                    )
-                                }
                         }
                     }
                 }
             }
         },
     ) { pad ->
+        val safe =
+            if (home) Modifier
+            else
+                Modifier.windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
         Box(
-            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad),
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).then(safe),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
-                if (vm.page != Page.HOME)
+            Column(Modifier.widthIn(max = if (home) 1400.dp else 720.dp).fillMaxSize()) {
+                if (!home) {
+                    val title =
+                        when (vm.page) {
+                            Page.TASKS -> "处理记录"
+                            Page.SETTINGS -> "设置"
+                            Page.RESULT -> "导出结果"
+                            else -> vm.draft.operation.title
+                        }
                     Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 60.dp)
-                            .padding(start = if (edit) 6.dp else 20.dp, end = 14.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 64.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (edit)
-                            IconButton({ vm.navigate(Page.HOME) }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回首页")
-                            }
-                        Heading(
-                            when (vm.page) {
-                                Page.TASKS -> "处理记录"
-                                Page.SETTINGS -> "设置"
-                                else -> vm.draft.tool.actionName
-                            },
-                            Modifier.weight(1f),
-                        )
-                        if (edit)
-                            TextButton({
-                                val d = vm.draft
-                                vm.draft =
-                                    Draft(d.tool).also {
-                                        it.files = d.files
-                                        it.info = d.info
-                                    }
-                            }) {
+                        IconButton(vm::back) {
+                            Icon(Icons.Rounded.ChevronLeft, "返回", Modifier.size(29.dp))
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Text(
+                                title,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (edit) {
+                            TextButton(
+                                { vm.edit(vm.draft.operation, true) },
+                                Modifier.width(52.dp),
+                                contentPadding = PaddingValues(0.dp),
+                                enabled = !vm.loading,
+                            ) {
                                 Text("重置")
                             }
+                        } else if (vm.page == Page.RESULT && !vm.fromHistory) {
+                            IconButton({ vm.navigate(Page.TASKS) }) {
+                                Icon(Icons.Rounded.History, "处理记录")
+                            }
+                        } else Spacer(Modifier.width(48.dp))
                     }
+                }
                 when (vm.page) {
                     Page.HOME -> Home(vm, tasks, ::pick)
-                    Page.EDIT -> Editor(vm, ::pick)
+                    Page.EDIT -> key(vm.draft) { Editor(vm) { pick(vm.draft.operation) } }
                     Page.TASKS -> TasksScreen(vm, tasks)
+                    Page.RESULT -> ResultScreen(vm, tasks.firstOrNull { it.id == vm.selectedTask })
                     Page.SETTINGS -> Settings(vm)
                 }
             }

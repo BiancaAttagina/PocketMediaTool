@@ -18,18 +18,10 @@ enum class Page {
     TASKS,
     SETTINGS,
     EDIT,
+    RESULT,
 }
 
 val tools = listOf(MediaTab.IMAGE, MediaTab.RAW, MediaTab.VIDEO, MediaTab.AUDIO)
-val MediaTab.actionName
-    get() =
-        when (this) {
-            MediaTab.IMAGE -> "图片处理"
-            MediaTab.RAW -> "RAW 转换"
-            MediaTab.VIDEO -> "视频处理"
-            MediaTab.AUDIO -> "音频处理"
-            MediaTab.TASKS -> "处理记录"
-        }
 
 fun detect(file: SelectedFile): MediaTab? {
     val ext = Formatters.extension(file.displayName)
@@ -93,7 +85,10 @@ fun detect(file: SelectedFile): MediaTab? {
     }
 }
 
-class Draft(val tool: MediaTab) {
+class Draft(val operation: Operation) {
+    val tool
+        get() = operation.type
+
     var files by mutableStateOf(emptyList<SelectedFile>())
     var info by mutableStateOf<MediaInfo?>(null)
     var image by mutableStateOf(ImageTaskConfig())
@@ -112,8 +107,8 @@ class Draft(val tool: MediaTab) {
             }
 
     fun request(): MediaTaskRequest {
-        val title =
-            if (files.size == 1) files.first().displayName else "${tool.label} · ${files.size} 个文件"
+        val inputName = if (files.size == 1) files.first().displayName else "${files.size} 个文件"
+        val title = "${operation.title} · $inputName"
         return when (tool) {
             MediaTab.IMAGE ->
                 MediaTaskRequest.ImageBatch(title = title, files = files, config = image)
@@ -164,11 +159,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Ignore rotations and short trips to system pickers.
         if (lastCheck?.let { now - it < 60_000L } == true) return
         lastCheck = now
-        checkJob =
-            viewModelScope.launch {
-                val tag = runCatching { fetch() }.getOrNull() ?: return@launch
-                if (isActive && atLaunch) presentRelease(tag, false)
-            }
+        checkJob = viewModelScope.launch {
+            val tag = runCatching { fetch() }.getOrNull() ?: return@launch
+            if (isActive && atLaunch) presentRelease(tag, false)
+        }
     }
 
     fun presentRelease(tag: String, manual: Boolean): Boolean {
@@ -186,13 +180,86 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var theme by mutableIntStateOf(preferences.getInt("theme", 0))
     var page by mutableStateOf(Page.HOME)
-    var draft by mutableStateOf(Draft(MediaTab.IMAGE))
+    var draft by mutableStateOf(Draft(Operation.PHOTO_FORMAT))
+        private set
+
+    var category by
+        mutableStateOf(
+            tools.firstOrNull { it.name == preferences.getString("category", null) }
+                ?: MediaTab.IMAGE
+        )
+        private set
+
+    private val inputs = mutableStateMapOf<MediaTab, Selection>()
+    val input
+        get() = inputs[category]
+
+    private val drafts = mutableMapOf<Operation, Draft>()
+    var fromHistory by mutableStateOf(false)
+        private set
+
+    private var pickType: MediaTab? = null
+    private var pickAction: Operation? = null
     var loading by mutableStateOf(false)
     var selectedTask by mutableStateOf<String?>(null)
     private var loadingJob: Job? = null
 
-    fun edit(tool: MediaTab) {
-        draft = Draft(tool)
+    fun choose(tab: MediaTab) {
+        if (loading || tab !in tools) return
+        category = tab
+        preferences.edit().putString("category", tab.name).apply()
+    }
+
+    fun clearFiles() {
+        inputs.remove(category)
+        operations(category).forEach { drafts.remove(it) }
+        if (draft.tool == category) draft = Draft(Operation.PHOTO_FORMAT)
+    }
+
+    fun remove(file: SelectedFile) {
+        val remaining = draft.files - file
+        if (remaining.isEmpty()) return
+        val info = if (draft.files.first() == file) null else draft.info
+        inputs[category] = Selection(remaining, info)
+        operations(category).forEach { op ->
+            drafts[op]?.let {
+                it.files = remaining
+                it.info = info
+            }
+        }
+        if (category == MediaTab.AUDIO && info == null) {
+            val current = input
+            viewModelScope.launch {
+                val newInfo =
+                    runCatching { MediaProbe.probeUriFast(context, remaining.first()) }.getOrNull()
+                        ?: return@launch
+                if (inputs[MediaTab.AUDIO] === current) {
+                    inputs[MediaTab.AUDIO] = Selection(remaining, newInfo)
+                    operations(MediaTab.AUDIO).forEach { op ->
+                        drafts[op]?.let { d ->
+                            d.info = newInfo
+                            if (
+                                op.trim &&
+                                    newInfo.durationMs > 0 &&
+                                    d.audio.endMs > newInfo.durationMs
+                            )
+                                d.audio =
+                                    d.audio.copy(
+                                        startMs = 0,
+                                        endMs = minOf(60000L, newInfo.durationMs),
+                                    )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun edit(op: Operation, reset: Boolean = false) {
+        val selection = inputs[op.type] ?: return
+        if (loading || op.type != category) return
+        if (reset) drafts.remove(op)
+        draft = drafts.getOrPut(op) { op.newDraft(selection.files, selection.info) }
         page = Page.EDIT
     }
 
@@ -203,72 +270,136 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         page = to
     }
 
-    fun load(uris: List<Uri>) {
+    fun result(id: String, history: Boolean = true) {
+        navigate(Page.RESULT)
+        selectedTask = id
+        fromHistory = history
+    }
+
+    fun back() {
+        when {
+            loading -> {
+                loadingJob?.cancel()
+                loading = false
+            }
+            page == Page.RESULT && fromHistory -> navigate(Page.TASKS)
+            page == Page.HOME -> clearFiles()
+            else -> navigate(Page.HOME)
+        }
+    }
+
+    fun preparePicker(type: MediaTab?, op: Operation?) {
+        pickType = type
+        pickAction = op
+    }
+
+    fun picked(uris: List<Uri>) {
+        val expected = pickType
+        val op = pickAction
+        preparePicker(null, null)
+        if (uris.isNotEmpty()) load(uris, expected, op)
+    }
+
+    fun load(uris: List<Uri>, expected: MediaTab? = null, op: Operation? = null) {
         if (uris.isEmpty()) return
         if (uris.size > 100) return say("一次最多处理 100 个文件，请分批选择")
-        val expected = if (page == Page.EDIT) draft.tool else null
         loadingJob?.cancel()
         loading = true
-        loadingJob =
-            viewModelScope.launch {
-                try {
-                    val files =
-                        withContext(Dispatchers.IO) {
-                            uris.distinct().map {
-                                ensureActive()
-                                require(it.scheme == "content")
-                                StorageHelper.querySelectedFile(context, it)
-                            }
+        loadingJob = viewModelScope.launch {
+            try {
+                val files =
+                    withContext(Dispatchers.IO) {
+                        uris.distinct().map {
+                            ensureActive()
+                            require(it.scheme == "content")
+                            StorageHelper.querySelectedFile(context, it)
                         }
-                    val tool =
-                        expected
-                            ?: detect(files.first())
-                            ?: return@launch say("无法识别文件类型，请从下方工具手动选择")
-                    if (
-                        files.any {
-                            detect(it) != tool &&
-                                !(tool == MediaTab.RAW &&
-                                    detect(it) in listOf(null, MediaTab.IMAGE))
-                        }
-                    ) {
-                        return@launch say("请只选择同一类型的${tool.label}文件")
                     }
-                    if (tool == MediaTab.VIDEO && files.size > 1)
-                        return@launch say("视频需要逐个处理，请只选择一个")
-                    val metadata =
-                        if (tool == MediaTab.VIDEO || tool == MediaTab.AUDIO)
-                            MediaProbe.probeUriFast(context, files.first())
-                        else null
-                    if (expected == null) edit(tool)
-                    draft.files = files
-                    draft.info = metadata
-                    val duration = metadata?.durationMs ?: 0
-                    if (duration > 0) {
-                        draft.video =
-                            draft.video.copy(startMs = 0, endMs = minOf(30_000L, duration))
-                        draft.audio =
-                            draft.audio.copy(startMs = 0, endMs = minOf(60_000L, duration))
+                val tool =
+                    expected ?: detect(files.first()) ?: return@launch say("无法识别类型，请先选照片、RAW、视频或音频")
+                if (
+                    files.any {
+                        val kind = detect(it)
+                        kind != tool &&
+                            !(tool == MediaTab.RAW && kind == null && expected == MediaTab.RAW)
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    say("无法读取文件，请先保存到本机再选择")
-                } finally {
-                    if (isActive) loading = false
+                ) {
+                    val found = detect(files.first())
+                    return@launch say(
+                        if (found != null && found != tool)
+                            "选中的是${found.title}，请切换到「${found.title}」"
+                        else "请只选择同一类型的${tool.title}文件"
+                    )
                 }
+                if (tool == MediaTab.VIDEO && files.size > 1) return@launch say("视频需要逐个处理，请只选择一个")
+                val metadata =
+                    when (tool) {
+                        MediaTab.VIDEO,
+                        MediaTab.AUDIO -> MediaProbe.probeUriFast(context, files.first())
+                        MediaTab.IMAGE ->
+                            withContext(Dispatchers.IO) { photoInfo(context, files.first()) }
+                        else -> null
+                    }
+                ensureActive()
+                acceptFiles(
+                    tool,
+                    Selection(files, metadata),
+                    op ?: Operation.RAW_DEVELOP.takeIf { tool == MediaTab.RAW && expected == null },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                say("无法读取文件，请先保存到本机再选择")
+            } finally {
+                if (isActive) loading = false
             }
+        }
+    }
+
+    internal fun acceptFiles(tool: MediaTab, selection: Selection, op: Operation?) {
+        require(selection.files.isNotEmpty() && (op == null || tool == op.type))
+        loading = false
+        choose(tool)
+        clearFiles()
+        inputs[tool] = selection
+        if (op != null) edit(op) else page = Page.HOME
     }
 
     fun submit() {
         if (loading || page != Page.EDIT || draft.files.isEmpty()) return
-        if (!TaskRunnerService.enqueue(context, draft.request())) return say("无法启动任务，请检查队列或后台运行权限")
-        navigate(Page.TASKS)
-        selectedTask = tasks.value.firstOrNull { it.status == TaskStatus.QUEUED }?.id
+        if (draft.operation.trim && (draft.info?.durationMs ?: 100L) in 1L..99L)
+            return say("截取片段至少需要 0.1 秒")
+        val task = draft.request()
+        if (!TaskRunnerService.enqueue(context, task)) return say("无法启动任务，请检查队列或后台运行权限")
+        result(task.id, false)
     }
 
     fun retry(id: String) {
         if (TaskRunnerService.retry(context, id)) {
-            selectedTask = tasks.value.firstOrNull { it.status == TaskStatus.QUEUED }?.id
+            tasks.value.firstOrNull()?.let { result(it.id, fromHistory) }
         } else say("任务无法重新启动，请重新选取文件")
     }
 }
+
+private fun photoInfo(context: Context, file: SelectedFile): MediaInfo? =
+    runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(file.uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, opts)
+            }
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null
+            val rotated =
+                runCatching {
+                        context.contentResolver.openInputStream(file.uri)?.use {
+                            androidx.exifinterface.media.ExifInterface(it).rotationDegrees % 180 !=
+                                0
+                        }
+                    }
+                    .getOrNull() == true
+            MediaInfo(
+                width = if (rotated) opts.outHeight else opts.outWidth,
+                height = if (rotated) opts.outWidth else opts.outHeight,
+                sizeBytes = file.sizeBytes,
+            )
+        }
+        .getOrNull()

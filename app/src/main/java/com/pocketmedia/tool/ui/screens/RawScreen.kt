@@ -32,34 +32,33 @@ import com.pocketmedia.tool.ui.components.*
 import kotlinx.coroutines.*
 
 @Composable
-fun RawScreen(d: Draft) {
+fun RawScreen(vm: MainViewModel, pick: () -> Unit) {
+    val d = vm.draft
     val c = d.raw
-    val file = d.files.firstOrNull()
-    val embedded = c.decodeMode == RawDecodeMode.EMBEDDED_FIRST
-    Panel {
-        Choices(
-            RawDecodeMode.entries,
-            c.decodeMode,
-            { if (it == RawDecodeMode.AUTO_DEVELOP) "RAW 原片" else "机内照片" },
-        ) {
-            d.raw = c.copy(decodeMode = it)
-        }
-        if (file != null)
+    val file = d.files.firstOrNull() ?: return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 540.dp
+        val stageHeight = if (compact) 192.dp else (maxHeight * .41f).coerceIn(206.dp, 396.dp)
+        val scroll = if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Column(Modifier.fillMaxSize().then(scroll)) {
+            Box(Modifier.padding(horizontal = 17.dp)) { FileHeader(vm, pick) }
+            Spacer(Modifier.height(8.dp))
             key(file, c.decodeMode, c.useCameraWb, c.autoEnhance) {
-                Proof(file, c, d.files.size > 1, d)
+                Proof(file, c, d.files.size > 1, d, stageHeight, compact)
             }
-        else
-            Small(
-                if (!embedded) "可调整曝光、套用风格或导入 LUT。" else "导出相机内嵌的 JPEG，缺少时改用 RAW。",
-                Modifier.padding(vertical = 10.dp),
-            )
+        }
     }
-    Panel { PictureOptions(d) }
-    PictureAdvanced(d)
 }
 
 @Composable
-private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft) {
+private fun ColumnScope.Proof(
+    file: SelectedFile,
+    c: RawTaskConfig,
+    batch: Boolean,
+    d: Draft,
+    stageHeight: Dp,
+    compact: Boolean,
+) {
     val context = LocalContext.current.applicationContext
     val embedded = c.decodeMode == RawDecodeMode.EMBEDDED_FIRST
     val preview by
@@ -114,11 +113,7 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
                         }
         }
     Box(
-        Modifier.fillMaxWidth()
-            .padding(top = 10.dp)
-            .height(212.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black),
+        Modifier.fillMaxWidth().height(stageHeight).background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
         val image = if (compare) photo else current?.getOrNull() ?: photo
@@ -131,7 +126,7 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
             )
         if (preview?.isFailure == true || exposed?.isFailure == true || current?.isFailure == true)
             Text(
-                "预览失败，可切换模式重试",
+                "预览失败，请重选原片",
                 color = Color.White,
                 modifier = Modifier.background(Color.Black.copy(.75f)).padding(10.dp),
             )
@@ -149,41 +144,72 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
             .joinToString(" · ")
     if (!embedded || description.isNotEmpty()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 45.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Small(description, Modifier.weight(1f))
+            Small(description, Modifier.weight(1f), lines = 2)
             if (photo != null && (ev != 0 || (look != Look.NONE && grade.strength > 0)))
                 TextButton({ compare = !compare }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (compare) "看效果" else "看原图", fontSize = 14.sp)
                 }
         }
     }
-    if (!embedded) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    var page by
+        androidx.compose.runtime.saveable.rememberSaveable {
+            mutableIntStateOf(if (embedded) 2 else 0)
+        }
+    if (!embedded)
+        Box(Modifier.padding(horizontal = 18.dp)) {
+            Choices(listOf(0, 1, 2), page, { listOf("调整", "风格", "导出设置")[it] }) { page = it }
+        }
+    key(page) {
+        val scroll =
+            if (compact) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState())
+        Column(
+            Modifier.fillMaxWidth().then(scroll).padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Text("曝光", fontSize = 15.sp)
-            Adjust("曝光补偿", ev, -30..30, Modifier.weight(1f)) {
-                d.raw = d.raw.copy(exposureTenths = it)
-            }
-            TextButton(
-                { d.raw = d.raw.copy(exposureTenths = 0) },
-                Modifier.widthIn(min = 78.dp).semantics { contentDescription = "曝光归零" },
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                if (ev != 0) Icon(Icons.Rounded.Replay, null, Modifier.size(16.dp))
-                Text(evLabel(ev), fontSize = 14.sp)
+            when (page) {
+                0 ->
+                    Panel {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("曝光", fontSize = 15.sp)
+                            Adjust("曝光补偿", ev, -30..30, Modifier.weight(1f)) {
+                                d.raw = d.raw.copy(exposureTenths = it)
+                            }
+                            TextButton(
+                                { d.raw = d.raw.copy(exposureTenths = 0) },
+                                Modifier.widthIn(min = 78.dp).semantics {
+                                    contentDescription = "曝光归零"
+                                },
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                if (ev != 0) Icon(Icons.Rounded.Replay, null, Modifier.size(16.dp))
+                                Text(evLabel(ev), fontSize = 14.sp)
+                            }
+                        }
+                        HorizontalDivider(thickness = .5.dp, color = colors.outlineVariant)
+                        Toggle("自动亮度", c.autoEnhance) { d.raw = d.raw.copy(autoEnhance = it) }
+                        Toggle("使用相机白平衡", c.useCameraWb) { d.raw = d.raw.copy(useCameraWb = it) }
+                    }
+                1 -> Looks(d, proof, ungraded)
+                else -> {
+                    if (embedded) Small("按机内 JPEG 的尺寸导出，缺少时改用 RAW。", Modifier.padding(start = 4.dp))
+                    Panel { PictureOptions(d) }
+                    PictureAdvanced(d)
+                    FolderHint(d)
+                }
             }
         }
-        Looks(d, proof, ungraded)
-    } else Small("按内嵌 JPEG 的尺寸导出，缺少时改用 RAW。", Modifier.padding(bottom = 6.dp))
+    }
 }
 
 @Composable
-private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
+private fun ColumnScope.Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
     val grade = d.raw.grade
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -218,7 +244,30 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
             }
         )
     }
-    Choices(listOf(0, 1, 2), group, { listOf("胶片", "索尼", "LUT")[it] }) { group = it }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        listOf("胶片", "索尼", "LUT").forEachIndexed { index, title ->
+            Column(
+                Modifier.semantics { selected = index == group }
+                    .clickable { group = index }
+                    .heightIn(min = 43.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    title,
+                    color = if (group == index) colors.onSurface else colors.onSurfaceVariant,
+                    fontWeight =
+                        if (index == group) androidx.compose.ui.text.font.FontWeight.Bold
+                        else androidx.compose.ui.text.font.FontWeight.Normal,
+                )
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    Modifier.width(22.dp)
+                        .height(2.dp)
+                        .background(if (index == group) colors.onSurface else Color.Transparent)
+                )
+            }
+        }
+    }
     if (group == 2) {
         Line(
             if (reading) "正在读取…" else "导入 .cube",
@@ -250,7 +299,7 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
         }
     key(group) {
         LazyRow(
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(vertical = 1.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(options, key = { it.name }) { look ->
@@ -275,7 +324,7 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
                     shape = RoundedCornerShape(11.dp),
                     color = colors.surface,
                     border = if (active) BorderStroke(1.5.dp, colors.primary) else null,
-                    modifier = Modifier.width(85.dp).semantics { selected = active },
+                    modifier = Modifier.width(80.dp).semantics { selected = active },
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         image?.let {
@@ -284,7 +333,7 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
                                 null,
                                 Modifier.padding(3.dp)
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(50.dp)
                                     .clip(RoundedCornerShape(8.dp)),
                                 contentScale = ContentScale.Crop,
                             )

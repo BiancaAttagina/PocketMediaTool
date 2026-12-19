@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 
 val colors
     @Composable get() = MaterialTheme.colorScheme
-val panelShape = RoundedCornerShape(16.dp)
+val panelShape = RoundedCornerShape(22.dp)
 
 @Composable
 fun Small(text: String, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) {
@@ -122,10 +122,10 @@ fun Toggle(label: String, checked: Boolean, detail: String? = null, change: (Boo
 }
 
 @Composable
-fun Advanced(content: @Composable ColumnScope.() -> Unit) {
+fun Advanced(title: String = "更多设置", content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Panel {
-        Line("更多设置", icon = Icons.Rounded.Tune, action = { open = !open }) {
+        Line(title, icon = Icons.Rounded.Tune, action = { open = !open }) {
             Icon(
                 if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 if (open) "收起" else "展开",
@@ -213,7 +213,7 @@ fun Adjust(
         valueRange = range.first.toFloat()..range.last.toFloat(),
         thumb = {
             Surface(
-                Modifier.size(25.dp),
+                Modifier.size(24.dp),
                 shape = androidx.compose.foundation.shape.CircleShape,
                 color = androidx.compose.ui.graphics.Color.White,
                 shadowElevation = 3.dp,
@@ -245,6 +245,60 @@ fun Adjust(
 }
 
 @Composable
+fun PrimaryAction(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    action: () -> Unit,
+) {
+    Button(
+        onClick = action,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = colors.onSurface,
+                contentColor = colors.surface,
+            ),
+    ) {
+        Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun GroupLabel(label: String) {
+    Text(
+        label,
+        Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp),
+        color = colors.onSurfaceVariant,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+    )
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun ActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = state,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 26.dp)
+        ) {
+            Heading(title, Modifier.padding(bottom = 12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
 fun <T> Pick(
     label: String,
     values: List<T>,
@@ -252,29 +306,22 @@ fun <T> Pick(
     name: (T) -> String = { it.toString() },
     change: (T) -> Unit,
 ) {
-    var show by remember { mutableStateOf(false) }
+    var show by rememberSaveable { mutableStateOf(false) }
     Line(label, value = name(selected), action = { show = true })
     if (show)
-        AlertDialog(
-            onDismissRequest = { show = false },
-            title = { Heading(label) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    values.forEach { v ->
-                        Line(
-                            name(v),
-                            action = {
-                                change(v)
-                                show = false
-                            },
-                        ) {
-                            RadioButton(selected == v, null)
-                        }
-                    }
+        ActionSheet(label, { show = false }) {
+            values.forEach { v ->
+                Line(
+                    name(v),
+                    action = {
+                        change(v)
+                        show = false
+                    },
+                ) {
+                    if (selected == v) Icon(Icons.Rounded.Check, "已选", tint = colors.primary)
                 }
-            },
-            confirmButton = { TextButton({ show = false }) { Text("取消") } },
-        )
+            }
+        }
 }
 
 @Composable
@@ -344,30 +391,89 @@ fun NumberLine(
 }
 
 @Composable
-fun Target(bytes: Long, minKb: Int = 32, label: String = "目标大小", change: (Long) -> Unit) {
-    val current =
-        java.math.BigDecimal.valueOf(bytes)
-            .divide(java.math.BigDecimal.valueOf(1048576), 5, java.math.RoundingMode.HALF_UP)
+fun Target(
+    bytes: Long,
+    minKb: Int = 32,
+    label: String = "目标大小",
+    source: Long = 0L,
+    change: (Long) -> Unit,
+) {
+    val kb = bytes < 1048576L
+    fun amount(n: Long, small: Boolean) =
+        java.math.BigDecimal.valueOf(n)
+            .divide(
+                java.math.BigDecimal.valueOf(if (small) 1024L else 1048576L),
+                6,
+                java.math.RoundingMode.HALF_UP,
+            )
             .stripTrailingZeros()
             .toPlainString()
-    Entry(
-        label,
-        current,
-        "MB",
-        "可输入小数，最小 $minKb KB，最大 4096 MB",
-        valid = {
-            it.matches(Regex("[0-9]+([.][0-9]{1,5})?")) && it.toDouble() in minKb / 1024.0..4096.0
-        },
-    ) {
-        change((it.toDouble() * 1048576).toLong())
+    var open by rememberSaveable { mutableStateOf(false) }
+    Line(label, value = amount(bytes, kb) + if (kb) " KB" else " MB", action = { open = true })
+    if (open) {
+        var small by rememberSaveable { mutableStateOf(kb) }
+        var text by rememberSaveable { mutableStateOf(amount(bytes, kb)) }
+        val n =
+            if (text.matches(Regex("[0-9]+([.][0-9]{1,6})?")))
+                Math.round(text.toDouble() * (if (small) 1024 else 1048576))
+            else 0L
+        val valid = n in (minKb * 1024L)..4294967296L
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Heading(label) },
+            text = {
+                Column {
+                    Choices(listOf(true, false), small, { if (it) "KB" else "MB" }) { next ->
+                        if (n > 0 && small != next) text = amount(n, next)
+                        small = next
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        text,
+                        { if (it.length <= 16) text = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        suffix = { Text(if (small) "KB" else "MB") },
+                        supportingText = { Text("最小 $minKb KB，最大 4096 MB") },
+                        isError = !valid,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        change(n)
+                        open = false
+                    },
+                    enabled = valid,
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = { TextButton({ open = false }) { Text("取消") } },
+        )
     }
-    Choices(
-        if (minKb < 256) listOf(0.5, 1.0, 2.0, 5.0) else listOf(5.0, 10.0, 25.0, 50.0),
-        bytes / 1048576.0,
-        { if (it < 1) "512 KB" else "${it.toInt()} MB" },
-    ) {
-        change((it * 1048576).toLong())
-    }
+    val standard =
+        if (minKb < 256) listOf(512L, 1024L, 2048L, 5120L)
+        else listOf(5120L, 10240L, 25600L, 51200L)
+    val presets =
+        if (source > 0 && source < standard[2] * 1024) {
+            listOf(.25, .5, .75)
+                .map { (source * it / 1024).toLong().coerceAtLeast(minKb.toLong()) }
+                .distinct()
+        } else standard
+    if (presets.size > 1)
+        Choices(
+            presets,
+            bytes / 1024L,
+            {
+                if (it % 1024L == 0L) "${it/1024} MB"
+                else if (it < 1024L) "$it KB" else Formatters.formatSize(it * 1024)
+            },
+        ) {
+            change(it * 1024)
+        }
+    if (source > 0 && bytes >= source) Small("目标不小于原文件，导出后可能更大。", Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
@@ -380,5 +486,82 @@ fun Scale(label: String, value: Int, range: IntRange, change: (Int) -> Unit) {
         Text(label, modifier = Modifier.widthIn(max = 104.dp), fontSize = 15.sp)
         Adjust(label, value, range, Modifier.weight(1f), change)
         Small(value.toString())
+    }
+}
+
+@Composable
+fun <T> FormatList(
+    formats: List<T>,
+    value: T,
+    describe: (T) -> Pair<String, String>,
+    choose: (T) -> Unit,
+) {
+    Text(
+        "导出格式",
+        Modifier.padding(top = 10.dp, bottom = 5.dp, start = 4.dp),
+        color = colors.onSurfaceVariant,
+        fontSize = 14.sp,
+    )
+    formats.forEach { item ->
+        val (name, note) = describe(item)
+        val on = item == value
+        val shape = RoundedCornerShape(14.dp)
+        Surface(
+            onClick = { choose(item) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).semantics { selected = on },
+            shape = shape,
+            color = if (on) colors.onSurface else colors.surface,
+            contentColor = if (on) colors.surface else colors.onSurface,
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    name,
+                    Modifier.widthIn(min = 62.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    note,
+                    Modifier.weight(1f),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = if (on) colors.surface.copy(.8f) else colors.onSurfaceVariant,
+                )
+                if (on) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+fun VideoQuality(crf: Int, update: (Int) -> Unit) {
+    val level = 36 - crf
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("视频画质", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Small(
+            when {
+                level < 6 -> "较小文件"
+                level < 14 -> "均衡"
+                else -> "高画质"
+            } + "  ·  CRF $crf"
+        )
+    }
+    Adjust("视频画质", level, 0..20, Modifier.fillMaxWidth()) { update(36 - it) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Small("更小")
+        Small("更清晰")
     }
 }

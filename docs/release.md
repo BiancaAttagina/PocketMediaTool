@@ -32,6 +32,8 @@ keytool -exportcert -keystore "$HOME/pocket-release.p12" -alias pocket | shasum 
 
 ## Beta 更新
 
+[2.3 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0-beta) 使用版本码 20300。继续使用同一 Beta 包名及本机测试签名，支持从 2.2 Beta 覆盖安装。升级时保留已保存的导出记录，选中的输入和未提交的参数只存在于本次会话。预发布不取代正式版入口。
+
 从 [2.1 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.1.0-beta) 更新到 [2.2 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.2.0-beta) 时，下载预发布页的 APK 直接覆盖安装。包名和签名不变，版本码从 20100 升到 20200，桌面名称改为「格式转换 Beta」。保留旧版下载链接，旧包通常无法覆盖已安装的高版本。
 
 ## 2.1 及以后版本的启动检查

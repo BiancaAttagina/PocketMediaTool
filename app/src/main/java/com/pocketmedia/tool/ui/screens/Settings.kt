@@ -52,6 +52,7 @@ fun Settings(vm: MainViewModel) {
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        GroupLabel("通用")
         Panel {
             Pick("外观", listOf(0, 1, 2), vm.theme, { listOf("跟随系统", "浅色", "深色")[it] }) {
                 vm.theme = it
@@ -60,6 +61,7 @@ fun Settings(vm: MainViewModel) {
             DividerLine()
             Line("帮助与保存位置", action = { help = true })
         }
+        GroupLabel("版本与更新")
         Panel {
             Line("版本", value = BuildConfig.VERSION_NAME)
             DividerLine()
@@ -109,6 +111,7 @@ fun Settings(vm: MainViewModel) {
                 action = { open(available?.let { "$RELEASES/tag/$it" } ?: RELEASES) },
             )
         }
+        GroupLabel("支持")
         Panel {
             Line("反馈问题", "GitHub 反馈公开可见，请勿填写私人信息或上传原片。", action = { open("$REPO/issues/new") })
             DividerLine()
@@ -129,12 +132,12 @@ fun Settings(vm: MainViewModel) {
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("选择同一类型的文件，设置格式和大小后点击「导出」。视频一次一个，其他类型一次最多 100 个。")
+                    Text("先在底部选择照片、RAW、视频或音频。点对应操作选取文件，调好参数后点「导出」。视频一次一个，其他类型一次最多 100 个。")
                     Text("任务可以在后台处理。系统中断后请重新选择文件。大小为估算目标，结果以任务记录为准。")
                     Text(
                         "图片和 RAW 存在 Pictures/PocketMedia，视频在 Movies/PocketMedia，音频在 Music/PocketMedia。"
                     )
-                    Text("RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「机内照片」可直接使用相机写入的画面。")
+                    Text("RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「提取机内照片」可直接使用相机写入的画面。")
                     Text("建议至少预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
                 }
             },

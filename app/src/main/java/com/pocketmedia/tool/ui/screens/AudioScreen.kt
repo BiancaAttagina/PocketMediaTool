@@ -18,30 +18,43 @@ fun AudioScreen(d: Draft) {
     val split = c.mode == AudioMode.SPLIT
     val copy = split && c.losslessSplit
     Panel {
-        Choices(AudioMode.entries, c.mode, { listOf("转换", "压缩", "分段")[it.ordinal] }) {
-            d.audio =
-                c.copy(
-                    mode = it,
-                    outputFormat =
-                        if (it == AudioMode.TARGET_SIZE && c.outputFormat.isLossless)
-                            AudioOutputFormat.AAC
-                        else c.outputFormat,
-                )
+        if (target) {
+            Target(
+                c.targetSizeBytes,
+                source = d.files.map { it.sizeBytes }.filter { it > 0 }.minOrNull() ?: 0,
+            ) {
+                d.audio = c.copy(targetSizeBytes = it)
+            }
+            Small("每个文件单独计算，实际大小取决于时长与码率。", Modifier.padding(vertical = 6.dp))
         }
         if (split) SplitOptions(d)
         if (!copy) {
-            Pick(
-                "输出格式",
-                AudioOutputFormat.entries.filterNot { target && it.isLossless },
-                c.outputFormat,
-                { it.label },
-            ) {
-                d.audio = c.copy(outputFormat = it, sampleRate = 0)
-            }
-            if (target) {
-                Target(c.targetSizeBytes) { d.audio = c.copy(targetSizeBytes = it) }
-                Small("每个文件单独计算，实际大小取决于时长与码率。")
-            } else if (!c.outputFormat.isLossless) {
+            if (!target && !split)
+                FormatList(
+                    AudioOutputFormat.entries,
+                    c.outputFormat,
+                    { fmt ->
+                        when (fmt) {
+                            AudioOutputFormat.MP3 -> "MP3" to "通用音频"
+                            AudioOutputFormat.AAC -> "M4A" to "AAC 编码"
+                            AudioOutputFormat.OPUS -> "Opus" to "OGG · 适合语音"
+                            AudioOutputFormat.FLAC -> "FLAC" to "无损压缩"
+                            AudioOutputFormat.WAV -> "WAV" to "未压缩 PCM"
+                        }
+                    },
+                ) {
+                    d.audio = c.copy(outputFormat = it, sampleRate = 0)
+                }
+            else
+                Pick(
+                    "输出格式",
+                    AudioOutputFormat.entries.filterNot { target && it.isLossless },
+                    c.outputFormat,
+                    { it.label },
+                ) {
+                    d.audio = c.copy(outputFormat = it, sampleRate = 0)
+                }
+            if (!target && !c.outputFormat.isLossless) {
                 Pick(
                     "码率",
                     listOf(48, 64, 96, 128, 160, 192, 256, 320),
@@ -54,7 +67,7 @@ fun AudioScreen(d: Draft) {
         }
     }
     if (!copy)
-        Advanced {
+        Advanced("采样率与声道") {
             val rates =
                 if (c.outputFormat == AudioOutputFormat.OPUS)
                     listOf(0, 8000, 12000, 16000, 24000, 48000)
