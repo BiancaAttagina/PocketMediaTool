@@ -189,7 +189,14 @@ class ImageProcessor(
                     val resolved =
                         grade.resolve(if (grade.look == Look.CAMERA) sonyStyle(cachedRaw) else null)
                     if (grade.look == Look.CAMERA && resolved == Look.NONE)
-                        warnings.add("${file.displayName}：无法匹配机内风格，已用原色显影")
+                        warnings.add("${file.displayName}：无法匹配机内风格，已用原色转换")
+                    val ev =
+                        if (config.decodeMode == RawDecodeMode.AUTO_DEVELOP) config.exposureTenths
+                        else 0
+                    if (ev != 0 && !decoded.libRaw)
+                        check(RawNative.isLoaded && RawNative.nativeExposure(bitmap, ev, false)) {
+                            "无法调整曝光"
+                        }
                     val graded = applyGrade(bitmap, grade, resolved)
                     checkCancelled()
                     val result =
@@ -209,6 +216,7 @@ class ImageProcessor(
                     val note =
                         listOf(
                                 decoded.note,
+                                if (ev != 0) evLabel(ev) else "",
                                 if (graded) "${resolved.title} · ${grade.strength}%" else "",
                                 result.note,
                             )
@@ -246,6 +254,7 @@ class ImageProcessor(
         val bitmap: Bitmap,
         val note: String = "",
         val embedded: Boolean = false,
+        val libRaw: Boolean = false,
     )
 
     internal data class RawPreview(
@@ -253,6 +262,7 @@ class ImageProcessor(
         val camera: String,
         val style: String?,
         val source: String,
+        val native: Boolean,
     )
 
     internal fun preview(file: SelectedFile, config: RawTaskConfig): RawPreview {
@@ -262,7 +272,13 @@ class ImageProcessor(
             checkCancelled()
             val info = RawNative.inspect(raw.absolutePath)
             val style = sonyStyle(raw)
-            val decoded = decodeRaw(raw, dir, config.copy(halfSize = true), preview = true) {}
+            val decoded =
+                decodeRaw(
+                    raw,
+                    dir,
+                    config.copy(halfSize = true, exposureTenths = 0),
+                    preview = true,
+                ) {}
             val full = decoded.bitmap
             val scale = minOf(1f, 900f / max(full.width, full.height))
             val scaled =
@@ -280,11 +296,11 @@ class ImageProcessor(
             val source =
                 when {
                     decoded.embedded -> decoded.note
-                    config.decodeMode == RawDecodeMode.EMBEDDED_FIRST -> "缺少机内预览，已改用显影"
-                    else -> "显影预览"
+                    config.decodeMode == RawDecodeMode.EMBEDDED_FIRST -> "无机内照片，已使用 RAW"
+                    else -> ""
                 }
             if (full !== scaled) full.recycle()
-            return RawPreview(scaled, info.model, style, source)
+            return RawPreview(scaled, info.model, style, source, decoded.libRaw)
         } finally {
             StorageHelper.cleanDir(dir)
         }
@@ -332,11 +348,17 @@ class ImageProcessor(
             } finally {
                 file.delete()
             }
-            warn("没有可用的机内预览，已改用原色显影")
+            warn("没有可用的机内照片，已改用原色转换")
         }
         checkCancelled()
         val err = IntArray(1)
         if (RawNative.isLoaded) {
+            val reference =
+                if (config.autoEnhance && config.decodeMode == RawDecodeMode.AUTO_DEVELOP)
+                    cameraMeter(raw, dir)
+                else null
+            val ev =
+                if (config.decodeMode == RawDecodeMode.AUTO_DEVELOP) config.exposureTenths else 0
             fun decode(half: Boolean) =
                 RawNative.nativeDecodeToBitmap(
                     raw.path,
@@ -344,14 +366,16 @@ class ImageProcessor(
                     half,
                     config.useCameraWb,
                     err,
+                    reference,
+                    ev,
                 )
             decode(config.halfSize)?.let {
-                return DecodedBitmap(it, "LibRaw 0.22.3")
+                return DecodedBitmap(it, "RAW", libRaw = true)
             }
             if (!config.halfSize && err[0] == -1011) {
-                warn("内存不足，改用半尺寸显影")
+                warn("内存不足，改用半尺寸转换")
                 decode(true)?.let {
-                    return DecodedBitmap(it, "LibRaw 半尺寸")
+                    return DecodedBitmap(it, "RAW 半尺寸", libRaw = true)
                 }
             }
         }
@@ -359,7 +383,7 @@ class ImageProcessor(
         val fallback =
             runCatching { decodeStandardImage(raw, dir, false).bitmap }.getOrNull()
                 ?: error("RAW 解码失败：${RawNative.errorMessage(err[0])}")
-        warn("已切换系统解码器，部分显影参数可能不生效")
+        warn("已切换系统解码器，部分调整选项可能不生效")
         if (fallback.isMutable && fallback.config == Bitmap.Config.ARGB_8888)
             return DecodedBitmap(fallback, "系统解码器")
         return try {
@@ -614,7 +638,7 @@ class ImageProcessor(
 
             val note = buildString {
                 append("${working.width}×${working.height}")
-                if (actualFormat.supportsLossyQuality) append(" · Q=$chosenQuality")
+                if (actualFormat.supportsLossyQuality) append(" · 画质 $chosenQuality")
                 if (scaleStep > 0) append(" · 自动缩放")
             }
 

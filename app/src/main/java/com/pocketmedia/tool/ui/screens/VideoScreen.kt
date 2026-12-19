@@ -24,19 +24,19 @@ fun VideoScreen(d: Draft) {
         }
     Panel {
         Choices(
-            listOf("转格式", "压缩", "分段", "提取音频"),
+            listOf("转换", "压缩", "分段", "提取音频"),
             when {
                 extract -> "提取音频"
                 target -> "压缩"
                 split -> "分段"
-                else -> "转格式"
+                else -> "转换"
             },
         ) { mode ->
             val out =
                 when {
                     mode == "提取音频" -> VideoOutputFormat.EXTRACT_MP3
                     c.outputFormat.isAudioOnly ||
-                        (mode != "转格式" && c.outputFormat == VideoOutputFormat.WEBM_VP9) ->
+                        (mode != "转换" && c.outputFormat == VideoOutputFormat.WEBM_VP9) ->
                         VideoOutputFormat.MP4_H264
                     else -> c.outputFormat
                 }
@@ -70,7 +70,7 @@ fun VideoScreen(d: Draft) {
                     d.video = c.copy(resolution = it)
                 }
             if (!target && !extract && (split || !hardware(c))) {
-                Scale("压缩强度 · 越低越清晰", c.crf, 16..36) { d.video = c.copy(crf = it) }
+                Scale("压缩强度", c.crf, 16..36) { d.video = c.copy(crf = it) }
             }
         }
     }
@@ -174,7 +174,7 @@ fun SplitOptions(d: Draft) {
                 else d.audio = a.copy(segmentMaxSizeBytes = it)
             }
     }
-    Toggle("快速无损切分", if (video) v.losslessSplit else a.losslessSplit, "保留原格式，切点可能有偏差。关闭后重新编码。") {
+    Toggle("无损分段", if (video) v.losslessSplit else a.losslessSplit, "保留原格式，切点可能有偏差。关闭后重新编码。") {
         if (video) d.video = v.copy(losslessSplit = it) else d.audio = a.copy(losslessSplit = it)
     }
 }

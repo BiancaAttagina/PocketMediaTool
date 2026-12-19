@@ -32,7 +32,11 @@ object RawNative {
         useHalfSize: Boolean,
         useCameraWb: Boolean,
         outError: IntArray,
+        cameraMeter: IntArray? = null,
+        exposureTenths: Int = 0,
     ): Bitmap?
+
+    external fun nativeExposure(bitmap: Bitmap, tenths: Int, rawPreview: Boolean): Boolean
 
     external fun nativeGrade(bitmap: Bitmap, table: FloatArray, size: Int, strength: Int): Boolean
 

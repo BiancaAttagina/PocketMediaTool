@@ -23,8 +23,14 @@ import java.util.*
 import kotlinx.coroutines.*
 
 @Composable
-fun TaskSummary(t: TaskRecord, action: () -> Unit) {
-    Surface(onClick = action, shape = panelShape, color = colors.surface) {
+fun TaskSummary(t: TaskRecord, expanded: Boolean? = null, action: () -> Unit) {
+    Surface(
+        onClick = action,
+        shape =
+            if (expanded == true) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            else panelShape,
+        color = colors.surface,
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -32,7 +38,7 @@ fun TaskSummary(t: TaskRecord, action: () -> Unit) {
             ) {
                 val icon =
                     when (t.status) {
-                        TaskStatus.SUCCESS -> Icons.Rounded.CheckCircle
+                        TaskStatus.SUCCESS -> Icons.Rounded.Check
                         TaskStatus.FAILED -> Icons.Rounded.ErrorOutline
                         TaskStatus.QUEUED -> Icons.Rounded.Schedule
                         TaskStatus.RUNNING -> Icons.Rounded.Sync
@@ -42,7 +48,12 @@ fun TaskSummary(t: TaskRecord, action: () -> Unit) {
                 Icon(
                     icon,
                     null,
-                    tint = if (t.status == TaskStatus.FAILED) colors.error else colors.primary,
+                    tint =
+                        when (t.status) {
+                            TaskStatus.FAILED -> colors.error
+                            TaskStatus.RUNNING -> colors.primary
+                            else -> colors.onSurfaceVariant
+                        },
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -51,17 +62,37 @@ fun TaskSummary(t: TaskRecord, action: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Small(t.stageMessage, lines = 2)
+                    val output = t.outputs.singleOrNull()?.takeIf { t.status == TaskStatus.SUCCESS }
+                    Small(
+                        if (output != null)
+                            "已导出 ${Formatters.extension(output.name).uppercase(Locale.ROOT)} · ${Formatters.formatSize(output.sizeBytes)}"
+                        else t.stageMessage,
+                        lines = 2,
+                    )
                 }
                 if (t.status == TaskStatus.RUNNING)
                     Text("${(t.progress*100).toInt()}%", color = colors.primary)
                 else
                     Small(
                         remember(t.createdAtMs) {
-                            SimpleDateFormat("MM/dd HH:mm", Locale.CHINA)
-                                .format(Date(t.createdAtMs))
+                            val today = SimpleDateFormat("yyyyMMdd", Locale.CHINA)
+                            val fmt =
+                                if (today.format(Date(t.createdAtMs)) == today.format(Date()))
+                                    "HH:mm"
+                                else "MM/dd"
+                            SimpleDateFormat(fmt, Locale.CHINA).format(Date(t.createdAtMs))
                         }
                     )
+                Icon(
+                    when (expanded) {
+                        true -> Icons.Rounded.ExpandLess
+                        false -> Icons.Rounded.ExpandMore
+                        else -> Icons.Rounded.ChevronRight
+                    },
+                    null,
+                    Modifier.size(18.dp),
+                    tint = colors.outline,
+                )
             }
             if (t.status == TaskStatus.RUNNING) {
                 Spacer(Modifier.height(12.dp))
@@ -106,13 +137,13 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(Icons.Rounded.FolderOpen, null, Modifier.size(60.dp), tint = colors.primary)
-            Heading("还没有任务", Modifier.padding(vertical = 14.dp))
+            Heading("暂无记录", Modifier.padding(vertical = 14.dp))
             Small("完成后可在这里查看结果或分享文件。")
             Button(
                 { vm.navigate(Page.HOME) },
                 Modifier.padding(top = 24.dp).heightIn(min = 50.dp),
             ) {
-                Text("去选文件")
+                Text("返回首页")
             }
         }
         return
@@ -120,21 +151,23 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Small("保留最近 30 条本机记录", Modifier.weight(1f))
+                Small("最近 30 条", Modifier.weight(1f))
                 TextButton({ clear = true }, enabled = tasks.any { !it.active }) { Text("清空记录") }
             }
         }
         tasks.forEach { t ->
             item(key = t.id) {
-                TaskSummary(t) { vm.selectedTask = if (vm.selectedTask == t.id) null else t.id }
+                Spacer(Modifier.height(10.dp))
+                TaskSummary(t, vm.selectedTask == t.id) {
+                    vm.selectedTask = if (vm.selectedTask == t.id) null else t.id
+                }
             }
             if (vm.selectedTask == t.id) {
                 item(key = t.id + "-info") {
-                    Panel {
+                    DetailSection(last = t.outputs.isEmpty()) {
                         if (
                             t.inputSizeBytes > 0 &&
                                 t.outputSizeBytes > 0 &&
@@ -143,37 +176,17 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
                             val delta =
                                 Formatters.formatRatioChange(t.inputSizeBytes, t.outputSizeBytes)
                             Row(
-                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Small("原文件")
-                                    Text(
-                                        Formatters.formatSize(t.inputSizeBytes),
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Small("导出文件")
-                                    Text(
-                                        Formatters.formatSize(t.outputSizeBytes),
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.primary,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colors.primaryContainer,
-                                ) {
-                                    Text(
-                                        delta,
-                                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.onPrimaryContainer,
-                                        fontSize = 14.sp,
-                                    )
-                                }
+                                Text(
+                                    "${Formatters.formatSize(t.inputSizeBytes)}  →  ${Formatters.formatSize(t.outputSizeBytes)}",
+                                    Modifier.weight(1f),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Small(delta)
                             }
                         } else if (t.inputSizeBytes > 0) {
                             Small(
@@ -210,20 +223,24 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
                             }
                     }
                 }
-                itemsIndexed(t.outputs, key = { i, _ -> "${t.id}-file-$i" }) { _, f ->
-                    Panel {
+                itemsIndexed(t.outputs, key = { i, _ -> "${t.id}-file-$i" }) { index, f ->
+                    DetailSection(last = index == t.outputs.lastIndex) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (f.kind == OutputKind.IMAGE) {
-                                Preview(
-                                    vm.context,
-                                    SelectedFile(f.uri, f.name, f.sizeBytes, f.mimeType),
-                                    MediaTab.IMAGE,
-                                )
+                                Box(Modifier.clickable { present(listOf(f), false) }) {
+                                    Preview(
+                                        vm.context,
+                                        SelectedFile(f.uri, f.name, f.sizeBytes, f.mimeType),
+                                        MediaTab.IMAGE,
+                                    )
+                                }
                                 Spacer(Modifier.width(10.dp))
                             }
                             Column(
                                 Modifier.weight(1f)
-                                    .clickable { present(listOf(f), false) }
+                                    .clickable(onClickLabel = "打开 ${f.name}") {
+                                        present(listOf(f), false)
+                                    }
                                     .padding(vertical = 10.dp)
                             ) {
                                 Text(
@@ -239,9 +256,7 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
                                     else f.note.ifBlank { Formatters.formatSize(f.sizeBytes) }
                                 )
                             }
-                            IconButton({ present(listOf(f), false) }) {
-                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "打开 ${f.name}")
-                            }
+
                             IconButton({ present(listOf(f), true) }) {
                                 Icon(Icons.Rounded.Share, "分享 ${f.name}", tint = colors.primary)
                             }
@@ -267,4 +282,20 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
             },
             dismissButton = { TextButton({ clear = false }) { Text("取消") } },
         )
+}
+
+@Composable
+private fun DetailSection(last: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surface,
+        shape =
+            if (last) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+            else androidx.compose.ui.graphics.RectangleShape,
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            HorizontalDivider(thickness = .5.dp, color = colors.outlineVariant)
+            Column(Modifier.padding(top = 4.dp, bottom = 10.dp), content = content)
+        }
+    }
 }

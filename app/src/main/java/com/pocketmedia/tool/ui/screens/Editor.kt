@@ -39,30 +39,20 @@ fun Editor(vm: MainViewModel, pick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (first == null) {
-            Surface(
-                onClick = pick,
-                enabled = !vm.loading,
-                shape = panelShape,
-                color = colors.primaryContainer,
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ToolArt(d.tool, Modifier.size(52.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Heading(if (vm.loading) "读取中…" else "选择${d.tool.label}")
-                        Small(
-                            when (d.tool) {
-                                MediaTab.VIDEO -> "每次处理一个视频"
-                                MediaTab.RAW -> "支持 ARW、DNG 等原片"
-                                MediaTab.IMAGE -> "支持多选，动图只导出首帧"
-                                else -> "可批量选择多个音频文件"
-                            }
-                        )
+                ToolArt(d.tool, Modifier.size(25.dp))
+                Small(
+                    when (d.tool) {
+                        MediaTab.VIDEO -> "每次处理一个视频"
+                        MediaTab.RAW -> "支持 ARW、DNG 等相机原片"
+                        MediaTab.IMAGE -> "可多选，动图仅导出第一帧"
+                        else -> "可同时选择多个音频文件"
                     }
-                    Icon(Icons.Rounded.AddCircle, null, tint = colors.primary)
-                }
+                )
             }
         } else if (d.tool == MediaTab.RAW && files.size == 1) {
             Row(
@@ -159,7 +149,7 @@ fun Editor(vm: MainViewModel, pick: () -> Unit) {
             )
             Small("  ${StorageHelper.outputFolderHint(d.destination)}")
         }
-        Small("另存为新文件，原件保持不变。", Modifier.padding(start = 6.dp, bottom = 16.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 

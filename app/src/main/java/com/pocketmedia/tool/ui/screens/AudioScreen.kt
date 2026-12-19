@@ -18,7 +18,7 @@ fun AudioScreen(d: Draft) {
     val split = c.mode == AudioMode.SPLIT
     val copy = split && c.losslessSplit
     Panel {
-        Choices(AudioMode.entries, c.mode, { listOf("转格式", "压缩", "分段")[it.ordinal] }) {
+        Choices(AudioMode.entries, c.mode, { listOf("转换", "压缩", "分段")[it.ordinal] }) {
             d.audio =
                 c.copy(
                     mode = it,

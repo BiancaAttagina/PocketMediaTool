@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -16,15 +18,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
 import com.pocketmedia.tool.engine.ImageProcessor
+import com.pocketmedia.tool.engine.RawNative
 import com.pocketmedia.tool.engine.applyGrade
+import com.pocketmedia.tool.engine.evLabel
 import com.pocketmedia.tool.model.*
 import com.pocketmedia.tool.ui.*
 import com.pocketmedia.tool.ui.components.*
-import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
 @Composable
@@ -36,7 +40,7 @@ fun RawScreen(d: Draft) {
         Choices(
             RawDecodeMode.entries,
             c.decodeMode,
-            { if (it == RawDecodeMode.AUTO_DEVELOP) "完整显影" else "机内预览" },
+            { if (it == RawDecodeMode.AUTO_DEVELOP) "RAW 原片" else "机内照片" },
         ) {
             d.raw = c.copy(decodeMode = it)
         }
@@ -46,7 +50,7 @@ fun RawScreen(d: Draft) {
             }
         else
             Small(
-                if (!embedded) "选择原片后可预览相机风格、胶片或导入 LUT。" else "按机内 JPEG 尺寸导出。没有可用预览时改用原色显影。",
+                if (!embedded) "可调整曝光、套用风格或导入 LUT。" else "导出相机内嵌的 JPEG，缺少时改用 RAW。",
                 Modifier.padding(vertical = 10.dp),
             )
     }
@@ -71,30 +75,50 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
     val proof = preview?.getOrNull()
     val grade = if (embedded) Grade() else c.grade
     val look = grade.resolve(proof?.style)
-    var compare by remember(grade) { mutableStateOf(false) }
+    val ev = if (embedded) 0 else c.exposureTenths
+    var compare by remember(grade, ev) { mutableStateOf(false) }
     val photo = proof?.image
-    val current by
-        produceState<Result<Bitmap>?>(null, photo, grade) {
+    // Hold only the small proof in memory while dragging, not the full ARW.
+    val exposed by
+        produceState<Result<Bitmap>?>(null, photo, ev) {
             if (photo != null)
                 value =
                     withContext(Dispatchers.Default) {
                         runCatching {
-                            if (look == Look.NONE || grade.strength == 0) photo
+                            if (ev == 0) photo
                             else {
-                                delay(45)
+                                delay(8)
                                 checkNotNull(photo.copy(Bitmap.Config.ARGB_8888, true)).also {
-                                    applyGrade(it, grade, look)
+                                    check(
+                                        RawNative.isLoaded &&
+                                            RawNative.nativeExposure(it, ev, proof.native)
+                                    )
                                 }
                             }
                         }
                     }
+        }
+    val ungraded = exposed?.getOrNull()
+    val current by
+        produceState<Result<Bitmap>?>(null, ungraded, grade) {
+            if (ungraded != null)
+                value =
+                    if (look == Look.NONE || grade.strength == 0) Result.success(ungraded)
+                    else
+                        withContext(Dispatchers.Default) {
+                            runCatching {
+                                checkNotNull(ungraded.copy(Bitmap.Config.ARGB_8888, true)).also {
+                                    applyGrade(it, grade, look)
+                                }
+                            }
+                        }
         }
     Box(
         Modifier.fillMaxWidth()
             .padding(top = 10.dp)
             .height(212.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xff17201e)),
+            .background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
         val image = if (compare) photo else current?.getOrNull() ?: photo
@@ -105,7 +129,7 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
                 Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-        if (preview?.isFailure == true || current?.isFailure == true)
+        if (preview?.isFailure == true || exposed?.isFailure == true || current?.isFailure == true)
             Text(
                 "预览失败，可切换模式重试",
                 color = Color.White,
@@ -113,38 +137,53 @@ private fun Proof(file: SelectedFile, c: RawTaskConfig, batch: Boolean, d: Draft
             )
         else if (current == null)
             CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.dp)
-        if (look != Look.NONE && photo != null && grade.strength > 0)
-            TextButton(
-                { compare = !compare },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        containerColor = Color.Black.copy(.64f),
-                        contentColor = Color.White,
-                    ),
-            ) {
-                Text(if (compare) "看效果" else "看原色")
+    }
+    val style = proof?.style?.let { Look.recorded(it)?.title ?: it }
+    val description =
+        listOfNotNull(
+                if (batch) "首张" else null,
+                proof?.camera?.takeIf { it.isNotBlank() },
+                style?.let { "机内 $it" },
+                proof?.source?.takeIf { it.isNotBlank() },
+            )
+            .joinToString(" · ")
+    if (!embedded || description.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Small(description, Modifier.weight(1f))
+            if (photo != null && (ev != 0 || (look != Look.NONE && grade.strength > 0)))
+                TextButton({ compare = !compare }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (compare) "看效果" else "看原图", fontSize = 14.sp)
+                }
+        }
+    }
+    if (!embedded) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("曝光", fontSize = 15.sp)
+            Adjust("曝光补偿", ev, -30..30, Modifier.weight(1f)) {
+                d.raw = d.raw.copy(exposureTenths = it)
             }
-    }
-    if (proof != null) {
-        val style = proof.style?.let { Look.recorded(it)?.title ?: it }
-        Small(
-            listOfNotNull(
-                    if (batch) "首张" else null,
-                    proof.camera.takeIf { it.isNotBlank() },
-                    style?.let { "机内 $it" },
-                    proof.source,
-                )
-                .joinToString(" · "),
-            Modifier.padding(vertical = 9.dp),
-        )
-    }
-    if (!embedded) Looks(d, proof)
-    else Small("按内嵌 JPEG 尺寸导出，缺少预览的原片改用原色显影。", Modifier.padding(bottom = 6.dp))
+            TextButton(
+                { d.raw = d.raw.copy(exposureTenths = 0) },
+                Modifier.widthIn(min = 78.dp).semantics { contentDescription = "曝光归零" },
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                if (ev != 0) Icon(Icons.Rounded.Replay, null, Modifier.size(16.dp))
+                Text(evLabel(ev), fontSize = 14.sp)
+            }
+        }
+        Looks(d, proof, ungraded)
+    } else Small("按内嵌 JPEG 的尺寸导出，缺少时改用 RAW。", Modifier.padding(bottom = 6.dp))
 }
 
 @Composable
-private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?) {
+private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?, photo: Bitmap?) {
     val grade = d.raw.grade
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -198,7 +237,6 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?) {
                 1 -> Look.entries.filter { it in Look.CAMERA..Look.SE }
                 else -> if (grade.custom == null) emptyList() else listOf(Look.CUSTOM)
             }
-    val photo = proof?.image
     val thumb =
         remember(photo) {
             photo?.let {
@@ -235,7 +273,8 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?) {
                 Surface(
                     onClick = { d.raw = d.raw.copy(grade = grade.copy(look = look)) },
                     shape = RoundedCornerShape(11.dp),
-                    color = if (active) colors.primary else colors.surfaceVariant,
+                    color = colors.surface,
+                    border = if (active) BorderStroke(1.5.dp, colors.primary) else null,
                     modifier = Modifier.width(85.dp).semantics { selected = active },
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -254,7 +293,7 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?) {
                             look.title,
                             Modifier.padding(vertical = 6.dp),
                             fontSize = 13.sp,
-                            color = if (active) colors.onPrimary else colors.onSurface,
+                            color = if (active) colors.primary else colors.onSurface,
                         )
                     }
                 }
@@ -268,13 +307,11 @@ private fun Looks(d: Draft, proof: ImageProcessor.RawPreview?) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Small(grade.look.title)
-            Slider(
-                grade.strength.toFloat(),
-                { d.raw = d.raw.copy(grade = grade.copy(strength = it.roundToInt())) },
-                Modifier.weight(1f),
-                valueRange = 0f..100f,
-            )
+            Adjust("风格强度", grade.strength, 0..100, Modifier.weight(1f)) {
+                d.raw = d.raw.copy(grade = grade.copy(strength = it))
+            }
             Small("${grade.strength}%")
         }
-    if (group == 1) Small("创意外观模拟。跟随相机会逐张匹配，无法识别时用原色。") else if (group == 0) Small("哈苏与徕卡为开源曲线模拟。")
+    if (group == 1) Small("模拟机内风格，无法识别时保留原色。")
+    else if (grade.look == Look.X || grade.look == Look.M) Small("哈苏、徕卡为模拟效果。")
 }

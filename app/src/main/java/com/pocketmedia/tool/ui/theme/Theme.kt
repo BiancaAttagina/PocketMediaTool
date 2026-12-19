@@ -5,41 +5,52 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val day =
-    lightColorScheme(
-        primary = Color(0xff0B6757),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xffDCF1E7),
-        onPrimaryContainer = Color(0xff0A5647),
-        secondary = Color(0xff346E60),
-        secondaryContainer = Color(0xffD9EFE5),
-        onSecondaryContainer = Color(0xff104F42),
-        background = Color(0xffF5F6F2),
-        onBackground = Color(0xff172F2A),
-        surface = Color.White,
-        onSurface = Color(0xff172F2A),
-        surfaceVariant = Color(0xffEFF3EF),
-        onSurfaceVariant = Color(0xff586963),
-        outline = Color(0xff778781),
-        outlineVariant = Color(0xffDFE7E1),
+private fun palette(dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val paper = if (dark) Color(0xff1c1c1e) else Color.White
+    val page = if (dark) Color.Black else Color(0xfff2f2f7)
+    val ink = if (dark) Color(0xfffafafa) else Color(0xff19191b)
+    val muted = if (dark) Color(0xffacacb2) else Color(0xff68686e)
+    val track = if (dark) Color(0xff39393d) else Color(0xffebebef)
+    val edge = if (dark) Color(0xff3b3b40) else Color(0xffdcdce0)
+    val accent = if (dark) Color(0xff69adff) else Color(0xff0064d6)
+    return base.copy(
+        primary = accent,
+        onPrimary = if (dark) Color.Black else Color.White,
+        primaryContainer = track,
+        onPrimaryContainer = ink,
+        secondary = ink,
+        onSecondary = paper,
+        secondaryContainer = track,
+        onSecondaryContainer = ink,
+        tertiary = muted,
+        tertiaryContainer = track,
+        onTertiaryContainer = ink,
+        background = page,
+        onBackground = ink,
+        surface = paper,
+        onSurface = ink,
+        surfaceTint = Color.Transparent,
+        surfaceVariant = track,
+        onSurfaceVariant = muted,
+        surfaceContainerLowest = paper,
+        surfaceContainerLow = paper,
+        surfaceContainer = paper,
+        surfaceContainerHigh = paper,
+        surfaceContainerHighest = track,
+        surfaceBright = paper,
+        surfaceDim = track,
+        outline = muted,
+        outlineVariant = edge,
+        inverseSurface = ink,
+        inverseOnSurface = paper,
+        inversePrimary = paper,
+        error = if (dark) Color(0xffff6961) else Color(0xffc52a21),
     )
-private val night =
-    darkColorScheme(
-        primary = Color(0xff8DDEBF),
-        onPrimary = Color(0xff063C30),
-        primaryContainer = Color(0xff194D42),
-        onPrimaryContainer = Color(0xffB4F6DA),
-        secondary = Color(0xff95D6BC),
-        secondaryContainer = Color(0xff234F45),
-        onSecondaryContainer = Color(0xffC1F5E8),
-        background = Color(0xff101916),
-        onBackground = Color(0xffF1F5EF),
-        surface = Color(0xff1B2824),
-        onSurface = Color(0xffF1F5EF),
-        surfaceVariant = Color(0xff283731),
-        onSurfaceVariant = Color(0xffB5C5BD),
-        outlineVariant = Color(0xff364740),
-    )
+}
+
+private val day = palette(false)
+private val night = palette(true)
 
 @Composable
 fun PocketMediaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

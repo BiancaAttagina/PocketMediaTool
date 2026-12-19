@@ -69,6 +69,15 @@ class ProcessingTest {
     }
 
     @Test
+    fun exposureDefaults() {
+        assertEquals(0, RawTaskConfig().exposureTenths)
+        assertTrue(RawTaskConfig().autoEnhance)
+        assertEquals("0 EV", evLabel(0))
+        assertEquals("+0.1 EV", evLabel(1))
+        assertEquals("-3.0 EV", evLabel(-30))
+    }
+
+    @Test
     fun stableVersions() {
         assertEquals(20000, versionCode("v2.0.0"))
         assertEquals(21010, versionCode("v2.10.10"))

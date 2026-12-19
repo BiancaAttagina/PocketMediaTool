@@ -77,6 +77,29 @@ class DeviceTest {
     }
 
     @Test
+    fun exposurePreview() {
+        val image = Bitmap.createBitmap(256, 1, Bitmap.Config.ARGB_8888)
+        val ramp = IntArray(256) { android.graphics.Color.rgb(it, it, it) }
+        fun adjust(ev: Int): IntArray {
+            image.setPixels(ramp, 0, 256, 0, 0, 256, 1)
+            assertTrue(RawNative.nativeExposure(image, ev, true))
+            return IntArray(256) { image.getPixel(it, 0) and 255 }
+        }
+        assertArrayEquals(IntArray(256) { it }, adjust(0))
+        val dark = adjust(-10)
+        val bright = adjust(10)
+        // For an sRGB midtone of 118 a one-stop gain gives about 162.
+        assertTrue(dark[118] in 84..87)
+        assertTrue(bright[118] in 160..164)
+        assertTrue(bright[220] in 221..254)
+        for (r in listOf(dark, bright, adjust(-30), adjust(30))) {
+            assertEquals(0, r.first())
+            assertTrue((1..255).all { r[it] >= r[it - 1] })
+        }
+        image.recycle()
+    }
+
+    @Test
     fun syntheticDng() {
         // Minimal 16-bit uncompressed Bayer test chart, no camera or user metadata.
         val buf =
@@ -125,7 +148,29 @@ class DeviceTest {
         val bmp = RawNative.nativeDecodeToBitmap(dng.absolutePath, true, false, true, error)
         assertNotNull("LibRaw error ${error[0]}", bmp)
         assertEquals(256, bmp!!.width)
-        bmp.recycle()
+        fun render(ev: Int, reference: IntArray? = null, auto: Boolean = true) =
+            checkNotNull(
+                RawNative.nativeDecodeToBitmap(
+                    dng.absolutePath,
+                    auto,
+                    false,
+                    true,
+                    error,
+                    reference,
+                    ev,
+                )
+            )
+        val dim = render(-10)
+        val light = render(10)
+        val meterOn = render(0, intArrayOf(2048, 4096, 8192))
+        val manual = render(0, null, false)
+        val ignoreMeter = render(0, intArrayOf(2048, 4096, 8192), false)
+        assertTrue(manual.sameAs(ignoreMeter))
+        fun mean(image: Bitmap) = (10..245 step 3).map { image.getPixel(100, it) and 255 }.average()
+        assertTrue(mean(dim) < mean(bmp))
+        assertTrue(mean(light) > mean(bmp))
+        assertTrue(mean(meterOn) < mean(bmp))
+        listOf(dim, light, meterOn, manual, ignoreMeter, bmp).forEach { it.recycle() }
         val file = save(dng, "image/x-adobe-dng", OutputKind.IMAGE)
         val result = images.processRawBatch(listOf(file), RawTaskConfig(), dir)
         assertEquals(result.warnings.toString(), 1, result.outputs.size)

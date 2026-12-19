@@ -53,22 +53,19 @@ fun Settings(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Panel {
-            Line("口袋媒体工具", "PocketMediaTool  ·  ${BuildConfig.VERSION_NAME}", Icons.Rounded.Widgets)
             Pick("外观", listOf(0, 1, 2), vm.theme, { listOf("跟随系统", "浅色", "深色")[it] }) {
                 vm.theme = it
                 vm.preferences.edit().putInt("theme", it).apply()
             }
-            Line(
-                "使用帮助与保存位置",
-                icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                action = { help = true },
-            )
+            DividerLine()
+            Line("帮助与保存位置", action = { help = true })
         }
         Panel {
+            Line("版本", value = BuildConfig.VERSION_NAME)
+            DividerLine()
             Line(
                 if (checking) "正在检查…" else "检查更新",
-                result.ifBlank { "前往 GitHub 查询正式版" },
-                Icons.Rounded.SystemUpdate,
+                result.ifBlank { null },
                 action = {
                     if (!checking)
                         scope.launch {
@@ -91,8 +88,10 @@ fun Settings(vm: MainViewModel) {
                         }
                 },
             )
-            Toggle("打开时检查更新", vm.atLaunch, "向 GitHub 查询正式版，有新版时弹窗提示。") { vm.setLaunchUpdates(it) }
-            Toggle("新版本提醒", updates, "开启后每天联网检查一次，有新版时通知你，由你决定是否安装。") {
+            DividerLine()
+            Toggle("打开时检查更新", vm.atLaunch) { vm.setLaunchUpdates(it) }
+            DividerLine()
+            Toggle("每天检查并通知", updates) {
                 when {
                     !it -> schedule(false)
                     context
@@ -103,30 +102,20 @@ fun Settings(vm: MainViewModel) {
                     else -> vm.say("请在系统设置中开启通知")
                 }
             }
+            DividerLine()
             Line(
                 "GitHub 发布页",
-                if (BuildConfig.BUILD_TYPE == "release") "下载 APK 后按系统提示安装"
-                else "测试版与正式版分开安装，记录不互通。请只安装 v2 或更高版本。",
-                Icons.AutoMirrored.Rounded.OpenInNew,
+                if (BuildConfig.BUILD_TYPE == "release") "下载 APK 后按系统提示安装" else "测试版与正式版分开安装",
                 action = { open(available?.let { "$RELEASES/tag/$it" } ?: RELEASES) },
             )
         }
         Panel {
-            Line(
-                "反馈问题",
-                "GitHub 反馈公开可见，请勿填写私人信息或上传原片。",
-                Icons.Rounded.Feedback,
-                action = { open("$REPO/issues/new") },
-            )
-            Line(
-                "源代码与开源许可",
-                "LibRaw · Hncs · FFmpegKit · AndroidX",
-                Icons.Rounded.Code,
-                action = { notices = true },
-            )
+            Line("反馈问题", "GitHub 反馈公开可见，请勿填写私人信息或上传原片。", action = { open("$REPO/issues/new") })
+            DividerLine()
+            Line("源代码与开源许可", action = { notices = true })
         }
         Small(
-            "媒体在本机处理。检查更新时只向 GitHub 查询版本，不上传文件或任务记录。打开外部链接及分享时由你选择是否继续。",
+            "文件在本机处理。检查更新只向 GitHub 查询正式版，不上传文件或记录。",
             Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
         )
     }
@@ -140,17 +129,21 @@ fun Settings(vm: MainViewModel) {
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("选择同一类型的文件，设置格式和大小后点击「开始导出」。视频一次一个，其他类型一次最多 100 个。")
+                    Text("选择同一类型的文件，设置格式和大小后点击「导出」。视频一次一个，其他类型一次最多 100 个。")
                     Text("任务可以在后台处理。系统中断后请重新选择文件。大小为估算目标，结果以任务记录为准。")
                     Text(
                         "图片和 RAW 存在 Pictures/PocketMedia，视频在 Movies/PocketMedia，音频在 Music/PocketMedia。"
                     )
+                    Text("RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「机内照片」可直接使用相机写入的画面。")
                     Text("建议至少预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
                 }
             },
             confirmButton = { TextButton({ help = false }) { Text("知道了") } },
         )
 }
+
+@Composable
+private fun DividerLine() = HorizontalDivider(thickness = .5.dp, color = colors.outlineVariant)
 
 @Composable
 private fun Licenses(close: () -> Unit, repo: () -> Unit) {

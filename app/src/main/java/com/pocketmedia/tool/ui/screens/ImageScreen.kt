@@ -19,7 +19,7 @@ fun ImageScreen(d: Draft) {
         Choices(
             ImageMode.entries,
             c.mode,
-            { if (it == ImageMode.SLICE_LONG) "长图切片" else "转换与压缩" },
+            { if (it == ImageMode.SLICE_LONG) "切分长图" else "转换与压缩" },
         ) {
             d.image = c.copy(mode = it)
         }
@@ -86,9 +86,9 @@ fun PictureAdvanced(d: Draft) {
     val exif = if (raw) r.keepExif else c.keepExif
     Advanced {
         if (raw && r.decodeMode == RawDecodeMode.AUTO_DEVELOP) {
-            Toggle("自动优化亮度", r.autoEnhance) { d.raw = r.copy(autoEnhance = it) }
+            Toggle("自动亮度", r.autoEnhance) { d.raw = r.copy(autoEnhance = it) }
             Toggle("使用相机白平衡", r.useCameraWb) { d.raw = r.copy(useCameraWb = it) }
-            Toggle("半尺寸显影", r.halfSize, "完整显影时节省内存") { d.raw = r.copy(halfSize = it) }
+            Toggle("半尺寸转换", r.halfSize, "宽高减半，降低内存占用") { d.raw = r.copy(halfSize = it) }
         }
         if (raw || c.mode != ImageMode.SLICE_LONG) {
             val n = if (raw) r.maxLongEdge else c.maxLongEdge

@@ -25,19 +25,19 @@ enum class OutputImageFormat(
 }
 
 enum class ImageMode(val label: String) {
-    CONVERT_COMPRESS("转换 / 压缩"),
-    SLICE_LONG("长图切片"),
+    CONVERT_COMPRESS("转换与压缩"),
+    SLICE_LONG("切分长图"),
 }
 
 enum class ImageSliceMode(val label: String) {
     BY_ASPECT("按比例切"),
-    BY_COUNT("均分 N 张"),
-    BY_HEIGHT("按高度像素"),
+    BY_COUNT("按张数"),
+    BY_HEIGHT("按高度"),
 }
 
 enum class RawDecodeMode(val label: String, val description: String) {
-    AUTO_DEVELOP("完整显影 (推荐)", "LibRaw 0.22.3 去马赛克 + 自动色调优化"),
-    EMBEDDED_FIRST("极速预览优先", "优先提取内嵌 JPEG，失败或太小则自动完整解码"),
+    AUTO_DEVELOP("RAW 原片", "LibRaw 0.22.3 去马赛克 + 自动色调优化"),
+    EMBEDDED_FIRST("机内照片", "优先提取内嵌 JPEG，失败或太小则自动完整解码"),
 }
 
 enum class VideoOutputFormat(
@@ -58,20 +58,20 @@ enum class VideoOutputFormat(
 }
 
 enum class VideoMode(val label: String) {
-    CONVERT("格式转换 / 压缩"),
+    CONVERT("格式转换与压缩"),
     TARGET_SIZE("≤ 目标大小"),
-    SPLIT("分段切分"),
+    SPLIT("分段"),
 }
 
 enum class VideoResolutionPreset(val label: String, val maxLongEdge: Int) {
-    ORIGINAL("保持原画", 0),
+    ORIGINAL("原始分辨率", 0),
     P1080("1080p", 1920),
     P720("720p", 1280),
     P480("480p", 854),
 }
 
 enum class VideoFpsPreset(val label: String, val fps: Int) {
-    ORIGINAL("原帧率", 0),
+    ORIGINAL("原始帧率", 0),
     FPS30("30 fps", 30),
     FPS24("24 fps", 24),
 }
@@ -79,7 +79,7 @@ enum class VideoFpsPreset(val label: String, val fps: Int) {
 enum class SplitMode(val label: String) {
     RANGE("截取时间段"),
     BY_DURATION("按每段时长"),
-    BY_COUNT("均分 N 段"),
+    BY_COUNT("按段数"),
     BY_MAX_SIZE("按每段大小"),
 }
 
@@ -99,7 +99,7 @@ enum class AudioOutputFormat(
 enum class AudioMode(val label: String) {
     CONVERT("格式转换"),
     TARGET_SIZE("≤ 目标大小"),
-    SPLIT("分段切分"),
+    SPLIT("分段"),
 }
 
 data class SelectedFile(
@@ -153,6 +153,7 @@ data class ImageTaskConfig(
 
 data class RawTaskConfig(
     val grade: Grade = Grade(),
+    val exposureTenths: Int = 0,
     val decodeMode: RawDecodeMode = RawDecodeMode.AUTO_DEVELOP,
     val outputFormat: OutputImageFormat = OutputImageFormat.JPEG,
     val quality: Int = 92,

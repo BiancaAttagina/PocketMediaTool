@@ -26,55 +26,103 @@ std::string jstringToUtf8(JNIEnv* env, jstring value) {
     return result;
 }
 
-// 温和的摄影风格 LUT：轻微黑/白点拉伸 + 柔和 S 曲线，解决纯 RAW 直出偏灰平的问题
-void buildAutoToneLut(const uint8_t* rgb, uint32_t width, uint32_t height, uint8_t outLut[256]) {
-    const uint64_t totalPixels = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
-    if (totalPixels == 0) {
-        for (int i = 0; i < 256; ++i) outLut[i] = static_cast<uint8_t>(i);
-        return;
-    }
+// Linear-light exposure before 8-bit output. Use the embedded JPEG only as a
+// meter: colour, texture and resolution still come from the RAW mosaic.
+// A gradual shoulder keeps detail above diffuse white. Its inverse lets
+// the cached preview use the same exposure scale without repeated demosaicing.
+constexpr float knee = 0.68f;
+float shoulder(float x) {
+    if (x <= knee)
+        return x;
+    const float t = 1.f + (x - knee) / (2.f * (1.f - knee));
+    return 1.f - (1.f - knee) / (t * t);
+}
 
-    uint64_t hist[256] = {0};
-    const uint64_t step = std::max<uint64_t>(1, totalPixels / 250000);
-    uint64_t sampled = 0;
-    for (uint64_t idx = 0; idx < totalPixels; idx += step) {
-        const uint8_t* p = rgb + idx * 3;
-        int lum = (77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8;
-        hist[std::clamp(lum, 0, 255)]++;
-        sampled++;
-    }
+float undoShoulder(float x) {
+    if (x <= knee)
+        return x;
+    const float t = std::sqrt((1.f - knee) / std::max(.001f, 1.f - x));
+    return knee + 2.f * (1.f - knee) * (t - 1.f);
+}
 
-    const uint64_t lowTarget = sampled / 400;         // 0.25% 黑点保护
-    const uint64_t highTarget = sampled - sampled / 200; // 99.5% 高光保护
+float evGain(int tenths) {
+    return std::exp2(std::clamp(tenths, -30, 30) / 10.f);
+}
 
-    int low = 0;
-    uint64_t acc = 0;
-    while (low < 60 && acc + hist[low] < lowTarget) {
-        acc += hist[low];
-        low++;
-    }
+struct Metering {
+    float gain = 1.f;
+    float pivot = .18f;
+    float contrast = 1.f;
+};
 
-    int high = 255;
-    acc = sampled;
-    while (high > 190 && acc - hist[high] > highTarget) {
-        acc -= hist[high];
-        high--;
+Metering meter(const libraw_data_t &data, const jint camera[3]) {
+    constexpr int bins = 4096;
+    uint32_t hist[bins] = {};
+    const size_t total = size_t(data.sizes.width) * data.sizes.height;
+    const size_t step = std::max<size_t>(1, total / 160000);
+    uint32_t n = 0;
+    for (size_t i = 0; i < total; i += step) {
+        const auto p = data.image[i];
+        const int y = (871 * p[0] + 2929 * p[1] + 296 * p[2]) >> 16;
+        ++hist[y];
+        ++n;
     }
+    if (!n)
+        return {};
+    auto percentile = [&](float fraction) {
+        uint32_t sum = 0;
+        for (int i = 0; i < bins; ++i) {
+            sum += hist[i];
+            if (sum >= n * fraction)
+                return (i + .5f) / bins;
+        }
+        return 1.f;
+    };
+    // Fit a bounded power curve in log light using the 30th, 50th and 70th
+    // percentiles. Do not expand the contrast of nearly uniform subjects.
+    float sumSource = 0, sumTarget = 0, sumProduct = 0, sumSquare = 0;
+    int count = 0;
+    for (int j = 0; j < 3; ++j) {
+        const float target = camera[j] / 65535.f;
+        const float source = percentile(.3f + j * .2f);
+        if (target < .003f || target > .95f || source < .001f || source > .98f)
+            continue;
+        const float x = std::log2(source);
+        const float y = std::log2(undoShoulder(target));
+        sumSource += x;
+        sumTarget += y;
+        sumProduct += x * y;
+        sumSquare += x * x;
+        ++count;
+    }
+    if (count >= 2) {
+        const float mean = sumSource / count;
+        const float variance = sumSquare / count - mean * mean;
+        const float gain = std::exp2(std::clamp(sumTarget / count - mean, -2.f, 3.f));
+        float contrast = 1.f;
+        if (count == 3 && variance > .08f) {
+            const float slope = (sumProduct / count - mean * sumTarget / count) / variance;
+            contrast = std::clamp(slope, .85f, 1.36f);
+        }
+        return {gain, std::exp2(mean), contrast};
+    }
+    // Missing or unusable thumbnail: expose for the bright end of the scene.
+    return {std::clamp(1.f / percentile(.995f), 1.f, 4.f)};
+}
 
-    if (high <= low + 40) {
-        low = 0;
-        high = 255;
+void exposeRaw(libraw_data_t &data, Metering exposure, int tenths) {
+    const float gain = exposure.gain * evGain(tenths);
+    auto curve = std::make_unique<uint16_t[]>(65536);
+    for (int i = 0; i < 65536; ++i) {
+        const float linear = i / 65535.f;
+        const float ratio = std::clamp(linear / exposure.pivot, .10f, 4.f);
+        const float adjusted = linear * gain * std::pow(ratio, exposure.contrast - 1.f);
+        curve[i] = uint16_t(std::lround(65535.f * shoulder(adjusted)));
     }
-
-    const float range = static_cast<float>(high - low);
-    for (int i = 0; i < 256; ++i) {
-        float x = (static_cast<float>(i) - static_cast<float>(low)) / range;
-        x = std::clamp(x, 0.0f, 1.0f);
-        // 轻微 S 曲线增强通透度（strength 0.35）
-        float s = x * x * (3.0f - 2.0f * x);
-        float blended = x * 0.65f + s * 0.35f;
-        outLut[i] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(blended * 255.0f)), 0, 255));
-    }
+    const size_t total = size_t(data.sizes.width) * data.sizes.height;
+    for (size_t i = 0; i < total; ++i)
+        for (int c = 0; c < 3; ++c)
+            data.image[i][c] = curve[data.image[i][c]];
 }
 
 jobject createArgbBitmap(JNIEnv* env, int width, int height) {
@@ -236,16 +284,9 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeExtractEmbeddedJpeg(
     return ok ? 0 : -1005;
 }
 
-extern "C" JNIEXPORT jobject JNICALL
-Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
-    JNIEnv* env,
-    jobject /* thiz */,
-    jstring inputPathJ,
-    jboolean useAutoEnhance,
-    jboolean useHalfSize,
-    jboolean useCameraWb,
-    jintArray outError
-) {
+extern "C" JNIEXPORT jobject JNICALL Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
+    JNIEnv *env, jobject /* thiz */, jstring inputPathJ, jboolean useAutoEnhance, jboolean useHalfSize,
+    jboolean useCameraWb, jintArray outError, jintArray cameraMeter, jint exposureTenths) {
     const std::string inputPath = jstringToUtf8(env, inputPathJ);
     auto raw = std::make_unique<LibRaw>();
 
@@ -265,7 +306,7 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
         return nullptr;
     }
 
-    auto& p = raw->imgdata.params;
+    auto &p = raw->imgdata.params;
     p.output_bps = 8;
     p.output_color = 1; // sRGB
     p.use_camera_matrix = 1;
@@ -274,11 +315,10 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
     p.half_size = useHalfSize ? 1 : 0;
     p.user_qual = useHalfSize ? 0 : 3; // AHD 高质量去马赛克
     p.highlight = 2;                   // 柔和混合高光恢复
-    p.no_auto_bright = useAutoEnhance ? 0 : 1;
-    p.auto_bright_thr = 0.004f;        // 比默认更克制的高光裁切阈值
-    p.gamm[0] = 1.0 / 2.222;
-    p.gamm[1] = 4.5;
-    p.user_flip = -1;                  // 自动按传感器方向旋正像素
+    p.no_auto_bright = 1;              // never re-normalize after metering or manual EV
+    p.gamm[0] = 1.0 / 2.4;
+    p.gamm[1] = 12.92;
+    p.user_flip = -1; // 自动按传感器方向旋正像素
 
     ret = raw->dcraw_process();
     if (ret != LIBRAW_SUCCESS) {
@@ -288,11 +328,23 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
         return nullptr;
     }
 
+    jint camera[3] = {};
+    if (cameraMeter && env->GetArrayLength(cameraMeter) == 3)
+        env->GetIntArrayRegion(cameraMeter, 0, 3, camera);
+    if (!raw->imgdata.image || raw->imgdata.idata.colors != 3) {
+        writeErrorResult(env, outError, -1010);
+        return nullptr;
+    }
+    const auto metering = useAutoEnhance ? meter(raw->imgdata, camera) : Metering{};
+    exposeRaw(raw->imgdata, metering, exposureTenths);
+
     int memErr = 0;
-    libraw_processed_image_t* img = raw->dcraw_make_mem_image(&memErr);
-    if (!img || memErr != LIBRAW_SUCCESS || img->type != LIBRAW_IMAGE_BITMAP || img->colors != 3 || img->bits != 8) {
+    libraw_processed_image_t *img = raw->dcraw_make_mem_image(&memErr);
+    if (!img || memErr != LIBRAW_SUCCESS || img->type != LIBRAW_IMAGE_BITMAP || img->colors != 3 ||
+        img->bits != 8) {
         LOGE("dcraw_make_mem_image failed: %d", memErr);
-        if (img) LibRaw::dcraw_clear_mem(img);
+        if (img)
+            LibRaw::dcraw_clear_mem(img);
         writeErrorResult(env, outError, memErr != 0 ? memErr : -1010);
         raw->recycle();
         return nullptr;
@@ -300,8 +352,8 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
 
     const int width = img->width;
     const int height = img->height;
-    LOGI("Decoded RAW %dx%d (half=%d, enhance=%d, camWb=%d)",
-         width, height, useHalfSize ? 1 : 0, useAutoEnhance ? 1 : 0, useCameraWb ? 1 : 0);
+    LOGI("Decoded RAW %dx%d (half=%d, enhance=%d, camWb=%d)", width, height, useHalfSize ? 1 : 0,
+         useAutoEnhance ? 1 : 0, useCameraWb ? 1 : 0);
 
     jobject bitmap = createArgbBitmap(env, width, height);
     if (!bitmap) {
@@ -311,7 +363,7 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
         return nullptr;
     }
 
-    void* pixels = nullptr;
+    void *pixels = nullptr;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) {
         LibRaw::dcraw_clear_mem(img);
         writeErrorResult(env, outError, -1012);
@@ -322,32 +374,17 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeDecodeToBitmap(
     AndroidBitmapInfo info;
     AndroidBitmap_getInfo(env, bitmap, &info);
 
-    const uint8_t* srcBase = img->data;
-    uint8_t* dstBase = static_cast<uint8_t*>(pixels);
-
-    uint8_t lut[256];
-    const bool applyLut = (useAutoEnhance == JNI_TRUE);
-    if (applyLut) {
-        buildAutoToneLut(srcBase, static_cast<uint32_t>(width), static_cast<uint32_t>(height), lut);
-    }
+    const uint8_t *srcBase = img->data;
+    uint8_t *dstBase = static_cast<uint8_t *>(pixels);
 
     for (int y = 0; y < height; ++y) {
-        const uint8_t* srcRow = srcBase + static_cast<size_t>(y) * width * 3;
-        uint8_t* dstRow = dstBase + static_cast<size_t>(y) * info.stride;
-        if (applyLut) {
-            for (int x = 0; x < width; ++x) {
-                dstRow[x * 4 + 0] = lut[srcRow[x * 3 + 0]];
-                dstRow[x * 4 + 1] = lut[srcRow[x * 3 + 1]];
-                dstRow[x * 4 + 2] = lut[srcRow[x * 3 + 2]];
-                dstRow[x * 4 + 3] = 255;
-            }
-        } else {
-            for (int x = 0; x < width; ++x) {
-                dstRow[x * 4 + 0] = srcRow[x * 3 + 0];
-                dstRow[x * 4 + 1] = srcRow[x * 3 + 1];
-                dstRow[x * 4 + 2] = srcRow[x * 3 + 2];
-                dstRow[x * 4 + 3] = 255;
-            }
+        const uint8_t *srcRow = srcBase + static_cast<size_t>(y) * width * 3;
+        uint8_t *dstRow = dstBase + static_cast<size_t>(y) * info.stride;
+        for (int x = 0; x < width; ++x) {
+            dstRow[x * 4 + 0] = srcRow[x * 3 + 0];
+            dstRow[x * 4 + 1] = srcRow[x * 3 + 1];
+            dstRow[x * 4 + 2] = srcRow[x * 3 + 2];
+            dstRow[x * 4 + 3] = 255;
         }
     }
 
@@ -420,5 +457,38 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeGrade(
     }
     AndroidBitmap_unlockPixels(env, bitmap);
     env->ReleaseFloatArrayElements(table, data, JNI_ABORT);
+    return JNI_TRUE;
+}
+
+// Fast preview adjustment from the cached 0 EV render. Full exports work on
+// the 16-bit buffer above. A platform fallback already has its own tone curve.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pocketmedia_tool_engine_RawNative_nativeExposure(JNIEnv *env, jobject, jobject bitmap, jint tenths,
+                                                          jboolean rawPreview) {
+    AndroidBitmapInfo info{};
+    if (!bitmap || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888)
+        return JNI_FALSE;
+    if (!tenths)
+        return JNI_TRUE;
+    uint8_t lut[256];
+    const float factor = evGain(tenths);
+    for (int i = 0; i < 256; ++i) {
+        const float s = i / 255.f;
+        const float linear = s <= .04045f ? s / 12.92f : std::pow((s + .055f) / 1.055f, 2.4f);
+        const float v = rawPreview ? shoulder(undoShoulder(linear) * factor) : std::min(linear * factor, 1.f);
+        const float out = v <= .0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - .055f;
+        lut[i] = uint8_t(std::lround(out * 255.f));
+    }
+    void *pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
+        return JNI_FALSE;
+    for (uint32_t y = 0; y < info.height; ++y) {
+        auto p = static_cast<uint8_t *>(pixels) + size_t(y) * info.stride;
+        for (uint32_t x = 0; x < info.width; ++x, p += 4)
+            for (int c = 0; c < 3; ++c)
+                p[c] = lut[p[c]];
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;
 }

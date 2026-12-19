@@ -129,7 +129,7 @@ class UpdateWorker(val context: Context, params: WorkerParameters) :
         val notification =
             NotificationCompat.Builder(context, CHECK)
                 .setSmallIcon(R.drawable.ic_status)
-                .setContentTitle("口袋媒体发布了 $tag")
+                .setContentTitle("发现新版本 $tag")
                 .setContentText("查看更新说明和安装包")
                 .setContentIntent(link)
                 .setAutoCancel(true)

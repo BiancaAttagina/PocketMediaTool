@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,7 +105,7 @@ class MainActivity : ComponentActivity() {
         ) {
             android.widget.Toast.makeText(
                     this,
-                    "无法读取分享内容，请从工具箱选择文件",
+                    "无法读取分享内容，请从首页选择文件",
                     android.widget.Toast.LENGTH_LONG,
                 )
                 .show()
@@ -213,7 +214,12 @@ fun PocketMediaRoot(vm: MainViewModel) {
                                 Modifier.fillMaxWidth()
                                     .padding(horizontal = 18.dp, vertical = 12.dp)
                                     .heightIn(min = 54.dp),
-                            shape = RoundedCornerShape(17.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = colors.onSurface,
+                                    contentColor = colors.surface,
+                                ),
                         ) {
                             Icon(if (empty) Icons.Rounded.Add else Icons.Rounded.FileDownload, null)
                             Spacer(Modifier.width(9.dp))
@@ -222,7 +228,7 @@ fun PocketMediaRoot(vm: MainViewModel) {
                                     vm.loading -> "读取中…"
                                     empty -> "选择文件"
                                     else ->
-                                        "开始导出" +
+                                        "导出" +
                                             if (vm.draft.files.size > 1) "（${vm.draft.files.size}）"
                                             else ""
                                 },
@@ -235,13 +241,22 @@ fun PocketMediaRoot(vm: MainViewModel) {
                             windowInsets = WindowInsets(0),
                         ) {
                             listOf(
-                                    Triple(Page.HOME, "工具箱", Icons.Rounded.Widgets),
-                                    Triple(Page.TASKS, "任务", Icons.Rounded.History),
-                                    Triple(Page.SETTINGS, "设置", Icons.Rounded.Settings),
+                                    Triple(Page.HOME, "转换", Icons.Outlined.SwapHoriz),
+                                    Triple(Page.TASKS, "记录", Icons.Outlined.History),
+                                    Triple(Page.SETTINGS, "设置", Icons.Outlined.Settings),
                                 )
                                 .forEach { (page, label, icon) ->
                                     NavigationBarItem(
                                         selected = vm.page == page,
+                                        colors =
+                                            NavigationBarItemDefaults.colors(
+                                                selectedIconColor = colors.primary,
+                                                selectedTextColor = colors.primary,
+                                                indicatorColor =
+                                                    androidx.compose.ui.graphics.Color.Transparent,
+                                                unselectedIconColor = colors.onSurfaceVariant,
+                                                unselectedTextColor = colors.onSurfaceVariant,
+                                            ),
                                         onClick = { vm.navigate(page) },
                                         icon = {
                                             val n = tasks.count { it.active }
@@ -276,15 +291,13 @@ fun PocketMediaRoot(vm: MainViewModel) {
                     ) {
                         if (edit)
                             IconButton({ vm.navigate(Page.HOME) }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回工具箱")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回首页")
                             }
                         Heading(
                             when (vm.page) {
-                                Page.TASKS -> "任务记录"
+                                Page.TASKS -> "处理记录"
                                 Page.SETTINGS -> "设置"
-                                else ->
-                                    if (vm.draft.tool == MediaTab.RAW) "RAW 显影"
-                                    else vm.draft.tool.label + "处理"
+                                else -> vm.draft.tool.actionName
                             },
                             Modifier.weight(1f),
                         )

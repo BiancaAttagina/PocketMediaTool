@@ -30,10 +30,14 @@ keytool -exportcert -keystore "$HOME/pocket-release.p12" -alias pocket | shasum 
 4. 检查 Release 的源码、公告、PocketMediaTool-v2.0.1.apk 和 SHA256SUMS，先用上一正式版测试覆盖安装。在手机上核对启动弹窗、版本说明、下载链接与系统安装确认。单独启用每日提醒的用户还可能收到本地通知。没有第三方推送服务器，也不会自动下载和安装。
 5. 有问题时保留旧构建和错误记录，基于已验证的版本修复并用更高的版本号再次发布。已安装高版本的用户通常不能直接覆盖降级，切勿要求用户先清数据。
 
-## 2.1 的启动检查
+## Beta 更新
+
+从 [2.1 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.1.0-beta) 更新到 [2.2 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.2.0-beta) 时，下载预发布页的 APK 直接覆盖安装。包名和签名不变，版本码从 20100 升到 20200，桌面名称改为「格式转换 Beta」。保留旧版下载链接，旧包通常无法覆盖已安装的高版本。
+
+## 2.1 及以后版本的启动检查
 
 分享 [固定发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/latest) 即可。发布后核对页面确实指向新版。GitHub 的 latest 标签曾用于 1.0 构建，旧包不会出现新功能。请使用工作流创建的 vX.Y.Z 正式 Release，附件名须为 `PocketMediaTool-vX.Y.Z.apk`，单纯推送源码或创建预发布不会触发弹窗。
 
-Beta 和正式版默认在启动或回到前台时通过 HTTPS 查询 GitHub Releases 最新正式版，连续 60 秒内避免重复检查。只在工具箱或设置中显示弹窗。断网、超时和旧版标签不会打断编辑。手动检查可以查看已跳过的版本。跳过某一版也会抑制该版本后续的每日通知。「稍后」不会永久忽略新版。用户点击下载才打开固定仓库下相应版本的 APK 地址，系统浏览器和安装器负责后续步骤，应用不会请求静默安装权限。
+Beta 和正式版默认在启动或回到前台时通过 HTTPS 查询 GitHub Releases 最新正式版，连续 60 秒内避免重复检查。只在首页或设置中显示弹窗。断网、超时和旧版标签不会打断编辑。手动检查可以查看已跳过的版本。跳过某一版也会抑制该版本后续的每日通知。「稍后」不会永久忽略新版。用户点击下载才打开固定仓库下相应版本的 APK 地址，系统浏览器和安装器负责后续步骤，应用不会请求静默安装权限。
 
 正式版要求版本码递增，Beta 可提示同号正式版，两者独立安装。若要给朋友长期使用，首次就应分发固定签名的正式版。GitHub 被阻断、接口限流、系统通知限制或手机厂商安装策略均可能影响体验。发布前需在真实网络和目标手机上复测。

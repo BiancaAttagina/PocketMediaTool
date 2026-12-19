@@ -20,7 +20,16 @@ enum class Page {
     EDIT,
 }
 
-val tools = listOf(MediaTab.IMAGE, MediaTab.VIDEO, MediaTab.AUDIO, MediaTab.RAW)
+val tools = listOf(MediaTab.IMAGE, MediaTab.RAW, MediaTab.VIDEO, MediaTab.AUDIO)
+val MediaTab.actionName
+    get() =
+        when (this) {
+            MediaTab.IMAGE -> "图片处理"
+            MediaTab.RAW -> "RAW 转换"
+            MediaTab.VIDEO -> "视频处理"
+            MediaTab.AUDIO -> "音频处理"
+            MediaTab.TASKS -> "处理记录"
+        }
 
 fun detect(file: SelectedFile): MediaTab? {
     val ext = Formatters.extension(file.displayName)

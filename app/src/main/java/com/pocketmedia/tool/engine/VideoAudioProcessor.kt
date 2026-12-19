@@ -316,7 +316,7 @@ class VideoAudioProcessor(
                     AudioMode.TARGET_SIZE -> {
                         val outFile =
                             File(workDir, "${baseName}_target.${config.outputFormat.extension}")
-                        require(info.durationMs > 0) { "无法读取时长，请尝试直接转格式" }
+                        require(info.durationMs > 0) { "无法读取时长，请尝试直接转换" }
                         val durationSec = (info.durationMs / 1000.0).coerceAtLeast(0.5)
                         if (config.outputFormat.isLossless) {
                             val args =
@@ -511,7 +511,7 @@ class VideoAudioProcessor(
         workDir: File,
         warnings: MutableList<String>,
     ): String {
-        require(info.durationMs > 0) { "无法读取时长，请尝试直接转格式" }
+        require(info.durationMs > 0) { "无法读取时长，请尝试直接转换" }
         val durationSec = (info.durationMs / 1000.0).coerceAtLeast(0.5)
         val hasAudio = info.audioCodec.isNotEmpty()
         val targetBytes = config.targetSizeBytes.coerceAtLeast(256 * 1024L)

@@ -304,7 +304,7 @@ class TaskRunnerService : Service() {
                 it.copy(
                     status = TaskStatus.FAILED,
                     stageMessage = "内存不足",
-                    errorMessage = "请减少批量文件，或使用较低分辨率和半尺寸显影",
+                    errorMessage = "请减少批量文件，或使用较低分辨率和半尺寸转换",
                 )
             }
         } catch (_: LinkageError) {
@@ -363,7 +363,7 @@ class TaskRunnerService : Service() {
     }
 
     private fun startAsForeground(text: String, progressPercent: Int) {
-        val notif = buildNotification("口袋媒体工具正在处理", text, progressPercent)
+        val notif = buildNotification("正在处理文件", text, progressPercent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val type =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
