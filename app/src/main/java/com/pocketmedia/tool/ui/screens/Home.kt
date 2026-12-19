@@ -508,7 +508,7 @@ private fun TaskStrip(task: TaskRecord, activeCount: Int, open: () -> Unit) {
         TaskStatus.RUNNING -> if (task.progress > 0f) "处理中  ${task.percent}" else "正在处理"
         TaskStatus.QUEUED -> "等待处理"
         TaskStatus.SUCCESS -> "已保存"
-        TaskStatus.PARTIAL -> "部分文件已保存"
+        TaskStatus.PARTIAL -> "${task.savedLabel} · 有提示"
         TaskStatus.CANCELLED -> "已取消"
         TaskStatus.FAILED -> "导出失败"
     }

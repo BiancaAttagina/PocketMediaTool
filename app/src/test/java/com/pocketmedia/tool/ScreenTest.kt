@@ -243,6 +243,20 @@ class ScreenTest {
     }
 
     @Test
+    fun savedFileCountDoesNotImplyFailureOnAutomaticDownscaling() {
+        val file = OutputFileRecord(
+            "clip.mp4", android.net.Uri.parse("content://test/1"), "video/mp4", 12000, OutputKind.VIDEO
+        )
+        val task = TaskRecord(
+            "video", "压缩视频", TaskStatus.PARTIAL, outputs = listOf(file),
+            warnings = listOf("已自动调整分辨率为 720p")
+        )
+        assertEquals("已保存 1 个文件", task.savedLabel)
+        assertEquals("已保存", task.copy(status = TaskStatus.SUCCESS).savedLabel)
+        assertEquals("已保存 2 个文件", task.copy(outputs = listOf(file, file.copy(name = "part.mp4"))).savedLabel)
+    }
+
+    @Test
     fun orderMatchesProcessorEvenWithIdenticalTimestamps() {
         val running = TaskRecord("a", "first", TaskStatus.RUNNING, createdAtMs = 100)
         val b = running.copy(id = "b", status = TaskStatus.QUEUED)

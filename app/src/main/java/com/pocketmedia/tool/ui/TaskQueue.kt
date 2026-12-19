@@ -15,3 +15,10 @@ internal fun List<TaskRecord>.waitingLabel(id: String): String {
 
 internal val TaskRecord.percent: String
     get() = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%"
+
+// An adjustment (for example automatic downscaling) is also recorded as PARTIAL.
+// Report the actual saved count without implying that an output is missing.
+internal val TaskRecord.savedLabel: String
+    get() =
+        if (status == TaskStatus.SUCCESS && outputs.size == 1) "已保存"
+        else "已保存 ${outputs.size} 个文件"

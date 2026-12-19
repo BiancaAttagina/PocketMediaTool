@@ -217,8 +217,7 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
     val finished = t.status == TaskStatus.SUCCESS
     val title =
         when (t.status) {
-            TaskStatus.SUCCESS -> "已保存" + if (t.outputs.size > 1) " ${t.outputs.size} 个文件" else ""
-            TaskStatus.PARTIAL -> "部分文件已保存"
+            TaskStatus.SUCCESS, TaskStatus.PARTIAL -> t.savedLabel
             TaskStatus.FAILED -> "导出失败"
             TaskStatus.CANCELLED -> "已取消"
             TaskStatus.QUEUED -> "等待处理"
@@ -265,7 +264,8 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 t.errorMessage?.let { Text(it, color = colors.error) }
-                if (t.warnings.isNotEmpty()) Small(t.warnings.joinToString("\n"))
+                val notes = t.warnings.joinToString("\n")
+                if (notes.isNotBlank() && notes != t.errorMessage) Small(notes)
                 if (t.status in listOf(TaskStatus.FAILED, TaskStatus.CANCELLED)) {
                     if (TaskRunnerService.canRetry(t.id) && t.outputs.isEmpty())
                         PrimaryAction("重新处理") { vm.retry(t.id) }
