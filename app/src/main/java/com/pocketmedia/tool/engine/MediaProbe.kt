@@ -1,6 +1,8 @@
 package com.pocketmedia.tool.engine
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.pocketmedia.tool.model.MediaInfo
@@ -67,6 +69,8 @@ object MediaProbe {
                         .extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                         .orEmpty()
 
+                val track = if (mime.startsWith("audio/") || file.mimeType?.startsWith("audio/") == true)
+                    firstAudioTrack(context, file) else null
                 val effectiveBitRate =
                     if (bitRate > 0) bitRate
                     else if (durationMs > 0 && file.sizeBytes > 0) {
@@ -74,13 +78,14 @@ object MediaProbe {
                     } else 0L
 
                 MediaInfo(
-                    durationMs = durationMs,
+                    durationMs = durationMs.takeIf { it > 0 } ?: track?.durationMs ?: 0L,
                     sizeBytes = file.sizeBytes,
                     width = width,
                     height = height,
                     videoCodec = if (mime.startsWith("video/")) mime.removePrefix("video/") else "",
                     audioCodec = if (mime.startsWith("audio/")) mime.removePrefix("audio/") else "",
-                    sampleRate = sampleRate,
+                    channels = track?.channels ?: 0,
+                    sampleRate = track?.sampleRate?.takeIf { it > 0 } ?: sampleRate,
                     bitRateBps = effectiveBitRate,
                     rotation = rotation,
                 )
@@ -90,6 +95,27 @@ object MediaProbe {
                 runCatching { retriever.release() }
             }
         }
+
+    private fun firstAudioTrack(context: Context, file: SelectedFile): MediaInfo? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, file.uri, null)
+            val track = (0 until extractor.trackCount)
+                .map { extractor.getTrackFormat(it) }
+                .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                ?: return null
+            MediaInfo(
+                channels = track.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
+                sampleRate = track.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                durationMs = if (track.containsKey(MediaFormat.KEY_DURATION))
+                    track.getLong(MediaFormat.KEY_DURATION) / 1000 else 0,
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            extractor.release()
+        }
+    }
 
     private fun parseFfprobeJson(root: JSONObject, fallbackSize: Long): MediaInfo {
         val format = root.optJSONObject("format")

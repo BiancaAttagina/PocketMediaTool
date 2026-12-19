@@ -10,9 +10,9 @@
 
 安装新渠道不会自动迁移记录。已经保存到公共媒体目录的文件仍可通过系统相册或文件管理器查找。Beta 的调试签名仅用于本地测试，不能拿它签正式版。当前工作区的 private-signing/beta.keystore 已排除在 Git 和源代码包之外。清洁构建机没有这份文件时会生成自己的测试签名，CI 预览包不保证能覆盖本地 Beta。
 
-## 2.4.0 正式版
+## 2.5.0 正式版
 
-[发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.4.0)提供正式 APK、两份源码归档和校验文件。版本码从 20300 升至 20400。与 [2.3.0 正式版](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0) 使用相同的应用 ID 和正式签名，可直接覆盖安装。签名证书的 SHA-256 指纹为下列值，后续兼容更新使用同一证书。
+[发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.5.0)提供正式 APK、两份源码归档和校验文件。版本码从 20400 升至 20500。与 [2.4.0 正式版](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.4.0) 使用相同的应用 ID 和正式签名，可直接覆盖安装。签名证书的 SHA-256 指纹为下列值，后续兼容更新使用同一证书。
 
 ```text
 612a1c3cc4128b52b70944a5762babeac28e74886f41f2dc27fcf6167ab9e0cf
@@ -22,7 +22,7 @@
 
 ## 每次更新
 
-1. 修改 `gradle.properties` 的 `pocketVersion`，例如从 2.4.0 改到 2.4.1。版本码为主版本 × 10000 + 次版本 × 100 + 修订号。后两段分别为 0 至 99。保留旧标签和旧附件。
+1. 修改 `gradle.properties` 的 `pocketVersion`，例如从 2.5.0 改到 2.5.1。版本码为主版本 × 10000 + 次版本 × 100 + 修订号。后两段分别为 0 至 99。保留旧标签和旧附件。
 2. 核对代码和依赖的许可，重新归档[对应源码](source.md)。检查单元测试、Lint、正式构建和目标设备上的安装与导出。确认 GitHub 发布使用的提交包含与 APK 一致的源码。
 3. 在可信的签名环境中核对应用 ID、版本号、证书指纹和 16 KB 对齐。先在草稿中上传签名 APK、应用源码、依赖源码和 `SHA256SUMS`。确认附件后发布独立的正式版本，并设为 Latest。
 4. 用未登录的浏览器或客户端核对最新正式版 API、发布页、下载、校验和与签名。用旧版检查启动弹窗、手动更新和系统安装。Beta 与正式版分别保留处理记录。同一正式版渠道要验证覆盖安装后保留偏好、处理历史和已导出的文件。

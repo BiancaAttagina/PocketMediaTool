@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
@@ -128,18 +129,12 @@ object StorageHelper {
         if (size == 0L) throw IOException("输出为空，请换一种格式重试")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val (collection, relativePath) =
-                when (kind) {
-                    OutputKind.IMAGE ->
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI to
-                            "${Environment.DIRECTORY_PICTURES}/$APP_FOLDER"
-                    OutputKind.VIDEO ->
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI to
-                            "${Environment.DIRECTORY_MOVIES}/$APP_FOLDER"
-                    OutputKind.AUDIO ->
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to
-                            "${Environment.DIRECTORY_MUSIC}/$APP_FOLDER"
-                }
+            val relativePath = outputDirectory(kind)
+            val collection = when (kind) {
+                OutputKind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                OutputKind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                OutputKind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
 
             val values =
                 ContentValues().apply {
@@ -293,11 +288,46 @@ object StorageHelper {
             }
             .isSuccess
 
-    fun outputFolderHint(kind: OutputKind): String {
-        return when (kind) {
-            OutputKind.IMAGE -> "相册 / Pictures/$APP_FOLDER"
-            OutputKind.VIDEO -> "相册 / Movies/$APP_FOLDER"
-            OutputKind.AUDIO -> "音乐 / Music/$APP_FOLDER"
-        }
+    fun outputDirectory(kind: OutputKind): String =
+        when (kind) {
+            OutputKind.IMAGE -> Environment.DIRECTORY_PICTURES
+            OutputKind.VIDEO -> Environment.DIRECTORY_MOVIES
+            OutputKind.AUDIO -> Environment.DIRECTORY_MUSIC
+        } + "/$APP_FOLDER"
+
+    internal fun folderIntent(kind: OutputKind): Intent {
+        val directory = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:${outputDirectory(kind)}"
+        )
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(directory, DocumentsContract.Document.MIME_TYPE_DIR)
     }
+
+    fun openFolder(context: Context, kind: OutputKind): Boolean {
+        val intent = folderIntent(kind)
+        // Address a directory browser explicitly. Some ROMs also register generic file viewers.
+        val handlers = context.packageManager.queryIntentActivities(
+            intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        ).map { it.activityInfo }.filter { it.exported }
+        val browser = handlers.firstOrNull {
+            it.packageName == "com.android.documentsui" || it.packageName == "com.google.android.documentsui"
+        } ?: handlers.firstOrNull {
+            it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+        } ?: handlers.singleOrNull()
+        if (browser != null && runCatching {
+                context.startActivity(intent.setClassName(browser.packageName, browser.name))
+            }.isSuccess) return true
+
+        // On devices without a directory viewer, show the same location in the system Files UI.
+        // No tree grant, no request for broad storage access, no media file handed to a player.
+        return runCatching {
+            context.startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "*/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, intent.data)
+            })
+        }.isSuccess
+    }
+
+    fun outputFolderHint(kind: OutputKind): String = outputDirectory(kind)
 }

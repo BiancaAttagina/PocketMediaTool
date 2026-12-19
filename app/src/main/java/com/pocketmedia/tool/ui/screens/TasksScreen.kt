@@ -71,7 +71,7 @@ private fun TaskSummary(t: TaskRecord, waiting: String? = null, action: () -> Un
                     val output = t.outputs.singleOrNull()?.takeIf { t.status == TaskStatus.SUCCESS }
                     Small(
                         if (output != null)
-                            "已导出 ${Formatters.extension(output.name).uppercase(Locale.ROOT)} · ${Formatters.formatSize(output.sizeBytes)}"
+                            "已导出 ${Formatters.extension(output.name).uppercase(Locale.ROOT)} · ${output.displaySize()}"
                         else waiting ?: t.stageMessage,
                         lines = 2,
                     )
@@ -187,6 +187,10 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
 fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
     val scope = rememberCoroutineScope()
     val activity = androidx.compose.ui.platform.LocalContext.current
+    fun openFolder(kind: OutputKind) {
+        if (!StorageHelper.openFolder(activity, kind))
+            vm.say("请在文件管理器中打开 ${StorageHelper.outputDirectory(kind)}")
+    }
     fun present(files: List<OutputFileRecord>, share: Boolean) {
         scope.launch {
             val ok =
@@ -215,6 +219,9 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
     }
     val single = t.outputs.singleOrNull()
     val finished = t.status == TaskStatus.SUCCESS
+    val folder = t.outputs.map { it.kind }.distinct().singleOrNull()
+    fun size(bytes: Long): String =
+        if (folder == OutputKind.AUDIO) audioSize(bytes) else Formatters.formatSize(bytes)
     val title =
         when (t.status) {
             TaskStatus.SUCCESS, TaskStatus.PARTIAL -> t.savedLabel
@@ -280,14 +287,14 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
                         Line(
                             "文件大小",
                             detail =
-                                Formatters.formatSize(t.inputSizeBytes) +
+                                size(t.inputSizeBytes) +
                                     "  →  " +
-                                    Formatters.formatSize(t.outputSizeBytes),
+                                    size(t.outputSizeBytes),
                             value =
                                 Formatters.formatRatioChange(t.inputSizeBytes, t.outputSizeBytes),
                         )
                     } else if (t.outputSizeBytes > 0)
-                        Line("文件大小", value = Formatters.formatSize(t.outputSizeBytes))
+                        Line("文件大小", value = size(t.outputSizeBytes))
                     if (single != null && single.note.isNotBlank())
                         Small(single.note, Modifier.padding(vertical = 6.dp))
                     t.outputs
@@ -298,28 +305,40 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
                                 "保存位置",
                                 detail = StorageHelper.outputFolderHint(kind),
                                 icon = Icons.Rounded.FolderOpen,
+                                action = { openFolder(kind) },
                             )
                         }
                 }
             }
-            if (single != null)
-                item {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedButton(
-                            { present(listOf(single), false) },
-                            Modifier.weight(1f).heightIn(min = 54.dp),
+                        if (folder != null) OutlinedButton(
+                            { openFolder(folder) },
+                            Modifier.weight(1f).heightIn(min = 52.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                         ) {
-                            Text("打开文件")
+                            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("打开文件夹")
                         }
-                        PrimaryAction("分享", Modifier.weight(1f)) { present(listOf(single), true) }
+                        if (t.outputs.size <= 100) OutlinedButton(
+                            { present(t.outputs, true) },
+                            Modifier.weight(1f).heightIn(min = 52.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Share, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (single != null) "分享" else "分享全部")
+                        }
                     }
+                    PrimaryAction("继续处理", action = vm::addAnother)
                 }
-            else {
-                if (t.outputs.size <= 100)
-                    item { PrimaryAction("分享全部（${t.outputs.size}）") { present(t.outputs, true) } }
+            }
+            if (single == null) {
                 itemsIndexed(t.outputs, key = { i, _ -> "file-$i" }) { _, f ->
                     Panel {
                         Row(
@@ -340,7 +359,7 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
                                         overflow = TextOverflow.Ellipsis,
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    Small(Formatters.formatSize(f.sizeBytes))
+                                    Small(f.displaySize())
                                 }
                             }
                             IconButton({ present(listOf(f), true) }) {
@@ -350,12 +369,12 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
                     }
                 }
             }
-            item {
-                TextButton(vm::addAnother, Modifier.fillMaxWidth()) { Text("返回首页") }
-            }
         }
     }
 }
+
+private fun OutputFileRecord.displaySize() =
+    if (kind == OutputKind.AUDIO) audioSize(sizeBytes) else Formatters.formatSize(sizeBytes)
 
 private fun OutputFileRecord.file() = SelectedFile(uri, name, sizeBytes, mimeType)
 

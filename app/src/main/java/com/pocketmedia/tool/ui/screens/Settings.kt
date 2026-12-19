@@ -142,7 +142,7 @@ fun Settings(vm: MainViewModel) {
                         "图片和 RAW 存在 Pictures/PocketMedia，视频在 Movies/PocketMedia，音频在 Music/PocketMedia。"
                     )
                     Text("在「照片」底部打开「RAW 原片」。RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「提取机内照片」可直接使用相机写入的画面。")
-                    Text("目标大小是估算值。建议至少预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
+                    Text("压缩音频时，每个文件都必须符合上限，1 MB 按 100 万字节计算。照片、视频和分段大小为估算值。建议预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
                 }
             },
             confirmButton = { TextButton({ help = false }) { Text("知道了") } },

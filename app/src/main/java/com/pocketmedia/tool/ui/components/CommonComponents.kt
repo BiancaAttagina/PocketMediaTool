@@ -398,60 +398,8 @@ fun Target(
     source: Long = 0L,
     change: (Long) -> Unit,
 ) {
-    val kb = bytes < 1048576L
-    fun amount(n: Long, small: Boolean) =
-        java.math.BigDecimal.valueOf(n)
-            .divide(
-                java.math.BigDecimal.valueOf(if (small) 1024L else 1048576L),
-                6,
-                java.math.RoundingMode.HALF_UP,
-            )
-            .stripTrailingZeros()
-            .toPlainString()
-    var open by rememberSaveable { mutableStateOf(false) }
-    Line(label, value = amount(bytes, kb) + if (kb) " KB" else " MB", action = { open = true })
-    if (open) {
-        var small by rememberSaveable { mutableStateOf(kb) }
-        var text by rememberSaveable { mutableStateOf(amount(bytes, kb)) }
-        val n =
-            if (text.matches(Regex("[0-9]+([.][0-9]{1,6})?")))
-                Math.round(text.toDouble() * (if (small) 1024 else 1048576))
-            else 0L
-        val valid = n in (minKb * 1024L)..4294967296L
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Heading(label) },
-            text = {
-                Column {
-                    Choices(listOf(true, false), small, { if (it) "KB" else "MB" }) { next ->
-                        if (n > 0 && small != next) text = amount(n, next)
-                        small = next
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        text,
-                        { if (it.length <= 16) text = it },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        suffix = { Text(if (small) "KB" else "MB") },
-                        supportingText = { Text("最小 $minKb KB，最大 4096 MB") },
-                        isError = !valid,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    {
-                        change(n)
-                        open = false
-                    },
-                    enabled = valid,
-                ) {
-                    Text("确定")
-                }
-            },
-            dismissButton = { TextButton({ open = false }) { Text("取消") } },
-        )
+    SizeEntry(bytes, minKb, label, 1024L, change) { value, edit ->
+        Line(label, value = value, action = edit)
     }
     val standard =
         if (minKb < 256) listOf(512L, 1024L, 2048L, 5120L)
@@ -563,5 +511,76 @@ fun VideoQuality(crf: Int, update: (Int) -> Unit) {
     ) {
         Small("更小")
         Small("更清晰")
+    }
+}
+
+
+@Composable
+internal fun SizeEntry(
+    bytes: Long,
+    minKb: Int,
+    label: String,
+    base: Long,
+    change: (Long) -> Unit,
+    display: @Composable (String, () -> Unit) -> Unit,
+) {
+    val kb = bytes < base * base
+    fun amount(n: Long, small: Boolean) =
+        java.math.BigDecimal.valueOf(n)
+            .divide(
+                java.math.BigDecimal.valueOf(if (small) base else base * base),
+                6,
+                java.math.RoundingMode.HALF_UP,
+            )
+            .stripTrailingZeros()
+            .toPlainString()
+    var open by rememberSaveable { mutableStateOf(false) }
+    display(amount(bytes, kb) + if (kb) " KB" else " MB") { open = true }
+    if (open) {
+        var small by rememberSaveable { mutableStateOf(kb) }
+        var text by rememberSaveable { mutableStateOf(amount(bytes, kb)) }
+        val n =
+            if (text.matches(Regex("[0-9]+([.][0-9]{1,6})?")))
+                if (base == 1000L) {
+                    val bytesEntered = text.toBigDecimal().movePointRight(if (small) 3 else 6)
+                    if (bytesEntered > java.math.BigDecimal.valueOf(4096L * base * base)) 0L
+                    else bytesEntered.toLong()
+                } else Math.round(text.toDouble() * (if (small) base else base * base))
+            else 0L
+        val valid = n in (minKb * base)..(4096L * base * base)
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Heading(label) },
+            text = {
+                Column {
+                    Choices(listOf(true, false), small, { if (it) "KB" else "MB" }) { next ->
+                        if (n > 0 && small != next) text = amount(n, next)
+                        small = next
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        text,
+                        { if (it.length <= 16) text = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        suffix = { Text(if (small) "KB" else "MB") },
+                        supportingText = { Text("最小 $minKb KB，最大 4096 MB") },
+                        isError = !valid,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        change(n)
+                        open = false
+                    },
+                    enabled = valid,
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = { TextButton({ open = false }) { Text("取消") } },
+        )
     }
 }

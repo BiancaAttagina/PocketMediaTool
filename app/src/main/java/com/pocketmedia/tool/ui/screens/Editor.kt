@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.pocketmedia.tool.engine.StorageHelper
+import com.pocketmedia.tool.engine.audioSize
 import com.pocketmedia.tool.engine.imageRanges
 import com.pocketmedia.tool.model.*
 import com.pocketmedia.tool.ui.*
@@ -38,7 +39,10 @@ internal fun fileSummary(files: List<SelectedFile>, details: MediaInfo?): String
                 ?.durationMs
                 ?.takeIf { files.size == 1 && it > 0 }
                 ?.let(Formatters::formatDuration),
-            files.sumOf { it.sizeBytes }.takeIf { it > 0 }?.let(Formatters::formatSize),
+            files.sumOf { it.sizeBytes }.takeIf { it > 0 }?.let {
+                if (files.firstOrNull()?.let(::detect) == MediaTab.AUDIO) audioSize(it)
+                else Formatters.formatSize(it)
+            },
         )
         .joinToString("   ·   ")
 
@@ -85,7 +89,7 @@ fun FileHeader(vm: MainViewModel, pick: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(file.displayName, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Small(Formatters.formatSize(file.sizeBytes))
+                        Small(if (d.tool == MediaTab.AUDIO) audioSize(file.sizeBytes) else Formatters.formatSize(file.sizeBytes))
                     }
                     IconButton({
                         vm.remove(file)

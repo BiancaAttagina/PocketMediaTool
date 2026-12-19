@@ -1,21 +1,21 @@
-# 格式转换 2.4.0 的源代码
+# 格式转换 2.5.0 的源代码
 
 本版应用自有代码按 [GPL-3.0-only](../LICENSE) 发布，保留上游作品原有的许可和署名。自原版 1.0 以来，本项目重写了 Android 操作界面、文件和任务管理，调整了 RAW 曝光、媒体转换、预览和更新逻辑。第三方代码和构建工具的版权归各自作者所有。
 
-在 [2.4.0 发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.4.0) 可直接下载以下文件。
+在 [2.5.0 发布页](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.5.0) 可直接下载以下文件。
 
-- [应用源代码](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.4.0/PocketMediaTool-v2.4.0-source.zip)包括 Kotlin、原生桥接代码、资源、测试、Gradle Wrapper 和构建脚本，对应 Git 标签 `v2.4.0`。
-- [依赖源代码](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.4.0/PocketMediaTool-v2.4.0-dependency-sources.zip)包括下列上游版本的源文件、构建脚本、摘要与许可。压缩包内的 `INDEX.json` 记录组件来源，`SHA256SUMS` 对应包内文件。
-- [下载校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.4.0/SHA256SUMS)后，在存有 APK 和两份源码归档的目录运行 `shasum -a 256 -c SHA256SUMS`。
+- [应用源代码](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.5.0/PocketMediaTool-v2.5.0-source.zip)包括 Kotlin、原生桥接代码、资源、测试、Gradle Wrapper 和构建脚本，对应 Git 标签 `v2.5.0`。
+- [依赖源代码](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.5.0/PocketMediaTool-v2.5.0-dependency-sources.zip)包括下列上游版本的源文件、构建脚本、摘要与许可。压缩包内的 `INDEX.json` 记录组件来源，`SHA256SUMS` 对应包内文件。
+- [下载校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.5.0/SHA256SUMS)后，在存有 APK 和两份源码归档的目录运行 `shasum -a 256 -c SHA256SUMS`。
 
 ## 从源代码构建
 
 将两份 ZIP 解压到同一个目录。准备 JDK 17、Android SDK 平台 36、Build Tools 35.0.0、NDK 27.2.12479018 和 CMake 3.22.1。将 `ANDROID_HOME` 和 `JAVA_HOME` 指向对应安装目录。下面以 macOS 或 Linux 为例。第一次构建仍会从 Gradle、Google Maven 和 Maven Central 获取构建工具和已编译的依赖。
 
 ```sh
-cd PocketMediaTool-v2.4.0
+cd PocketMediaTool-v2.5.0
 mkdir -p app/src/main/cpp/libraw
-tar -xzf ../PocketMediaTool-v2.4.0-dependencies/LibRaw-0.22.3.tar.gz --strip-components=1 -C app/src/main/cpp/libraw
+tar -xzf ../PocketMediaTool-v2.5.0-dependencies/LibRaw-0.22.3.tar.gz --strip-components=1 -C app/src/main/cpp/libraw
 ./gradlew testDebugUnitTest lintRelease assembleRelease
 ```
 

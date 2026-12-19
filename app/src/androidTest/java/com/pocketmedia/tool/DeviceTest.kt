@@ -218,6 +218,53 @@ class DeviceTest {
     }
 
     @Test
+    fun completeLimitedAudioOrNoOutput() = runBlocking {
+        val mp3 = File(dir, "meeting.mp3")
+        val seed = FFmpegKit.executeWithArguments(
+            arrayOf("-y", "-f", "lavfi", "-i", "sine=frequency=890:sample_rate=48000",
+                "-t", "45", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "160k", mp3.absolutePath)
+        )
+        assertTrue(ReturnCode.isSuccess(seed.returnCode))
+        val source = save(mp3, "audio/mpeg", OutputKind.AUDIO)
+        val info = MediaProbe.probeUriFast(context, source)
+        assertEquals(2, info.channels)
+        assertTrue(info.durationMs in 44900L..45200L)
+        val config = AudioTaskConfig(mode = AudioMode.TARGET_SIZE, targetSizeBytes = 90000L)
+        for (fmt in listOf(AudioOutputFormat.AAC, AudioOutputFormat.MP3, AudioOutputFormat.OPUS)) {
+            val cap = if (fmt == AudioOutputFormat.MP3) 110000L else 90000L
+            val result = media.processAudioBatch(
+                listOf(source), config.copy(outputFormat = fmt, targetSizeBytes = cap), dir
+            )
+            assertEquals(result.warnings.toString(), 1, result.outputs.size)
+            val file = result.outputs.single()
+            assertTrue(file.sizeBytes in 1..cap)
+            val copy = StorageHelper.copyUriToCache(context, StorageHelper.querySelectedFile(context, file.uri), dir)
+            assertEquals(file.sizeBytes, copy.length())
+            val out = MediaProbe.probeFile(copy)
+            assertTrue("$fmt truncated: ${out.durationMs}", out.durationMs in 44900L..45300L)
+        }
+        val before = outputs.size
+        val rejected = media.processAudioBatch(
+            listOf(source), config.copy(targetSizeBytes = 32000L), dir
+        )
+        assertTrue(rejected.outputs.isEmpty())
+        assertTrue(rejected.warnings.single().contains("上限过小"))
+        assertEquals(before, outputs.size)
+        assertFalse(dir.listFiles().orEmpty().any { it.name.startsWith("limited_") })
+    }
+
+    @Test
+    fun outputDirectoriesAreDocumentsNotPlayers() {
+        for (kind in OutputKind.entries) {
+            val intent = StorageHelper.folderIntent(kind)
+            assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+            assertEquals(android.provider.DocumentsContract.Document.MIME_TYPE_DIR, intent.type)
+            assertEquals("primary:" + StorageHelper.outputDirectory(kind),
+                android.provider.DocumentsContract.getDocumentId(requireNotNull(intent.data)))
+        }
+    }
+
+    @Test
     fun videoAndAudio() = runBlocking {
         val mp4 = File(dir, "test.mp4")
         val session =

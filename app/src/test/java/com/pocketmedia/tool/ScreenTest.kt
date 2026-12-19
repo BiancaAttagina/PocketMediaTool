@@ -128,19 +128,19 @@ class ScreenTest {
         rule.runOnIdle {
             vm.checkOnOpen { error("Disabled") }
             vm.setLaunchUpdates(true)
-            vm.checkOnOpen { "v2.4.0" }
+            vm.checkOnOpen { "v2.5.0" }
         }
         rule.onNodeWithText("下载 APK").assertIsDisplayed()
         rule.onNodeWithText("稍后").performClick()
-        rule.runOnIdle { org.junit.Assert.assertTrue(vm.presentRelease("v2.4.0", false)) }
+        rule.runOnIdle { org.junit.Assert.assertTrue(vm.presentRelease("v2.5.0", false)) }
         rule.onNodeWithText("跳过此版").performClick()
         rule.runOnIdle {
-            org.junit.Assert.assertFalse(vm.presentRelease("v2.4.0", false))
-            org.junit.Assert.assertTrue(vm.presentRelease("v2.4.0", true))
+            org.junit.Assert.assertFalse(vm.presentRelease("v2.5.0", false))
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.5.0", true))
             vm.dismissRelease()
-            org.junit.Assert.assertTrue(vm.presentRelease("v2.4.1", false))
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.5.1", false))
         }
-        rule.onNodeWithText("正式版 v2.4.1 已发布").assertIsDisplayed()
+        rule.onNodeWithText("正式版 v2.5.1 已发布").assertIsDisplayed()
     }
 
     @Test
@@ -307,6 +307,40 @@ class ScreenTest {
                 service.cancelTask(vm.context, next.id)
                 service.clearFinished(vm.context)
             }
+        }
+    }
+
+    @Test
+    fun longRecordingSizePickerWarnsBeforeStarting() {
+        val file = SelectedFile(android.net.Uri.parse("content://test/long"), "meeting.mp3", 216000000, "audio/mpeg")
+        val info = MediaInfo(durationMs = 10800000L, channels = 2, sampleRate = 48000)
+        val vm = rule.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        }
+        rule.runOnIdle {
+            vm.acceptFiles(MediaTab.AUDIO, Selection(listOf(file), info), Operation.AUDIO_COMPRESS)
+            assertEquals(100000000L, vm.draft.audio.targetSizeBytes)
+        }
+        rule.onNodeWithText("20 MB").performClick()
+        rule.onNodeWithText("13.8 kbps · 16 kHz · 单声道").assertIsDisplayed()
+        rule.onNodeWithText("将转为单声道", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("导出 M4A").assertIsEnabled()
+        rule.onNodeWithContentDescription("调整大小上限").performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.SetProgress
+        ) { it(5000000f) }
+        rule.onNodeWithText("请调整大小上限").assertIsNotEnabled()
+        rule.onNodeWithText("改为 18 MB").performClick()
+        rule.onNodeWithText("导出 M4A").assertIsEnabled()
+        for (n in listOf(20, 50, 70, 100)) {
+            rule.onAllNodesWithText("$n MB").onLast().performClick()
+            rule.runOnIdle { assertEquals(n * 1000000L, vm.draft.audio.targetSizeBytes) }
+        }
+        rule.runOnIdle {
+            vm.draft.audio = vm.draft.audio.copy(targetSizeBytes = 20000000L)
+            val other = file.copy(uri = android.net.Uri.parse("content://test/other"))
+            vm.draft.files = listOf(file, other)
+            vm.draft.audioMetadata = mapOf(other to info.copy(durationMs = 21600000L))
+            assertTrue(requireNotNull(vm.draft.audioPreflight()).blocked)
         }
     }
 

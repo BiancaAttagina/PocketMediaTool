@@ -232,10 +232,16 @@ fun PocketMediaRoot(vm: MainViewModel) {
                                 if (d.operation.trim) "导出片段"
                                 else if (d.operation == Operation.VIDEO_EXTRACT) "提取" else "导出"
                             val prefix = if (tasks.any { it.active }) "排队" else ""
+                            val check = d.audioPreflight()
+                            val busy = vm.loading || check?.pending == true
+                            val blocked = check?.blocked == true
                             PrimaryAction(
-                                if (vm.loading) "正在读取…"
-                                else "$prefix$action ${d.outputName}" + if (n > 1) "  ·  $n 个" else "",
-                                enabled = !vm.loading && n > 0,
+                                when {
+                                    busy -> "正在读取…"
+                                    blocked -> "请调整大小上限"
+                                    else -> "$prefix$action ${d.outputName}" + if (n > 1) "  ·  $n 个" else ""
+                                },
+                                enabled = !busy && !blocked && n > 0,
                                 action = ::submit,
                             )
                         }

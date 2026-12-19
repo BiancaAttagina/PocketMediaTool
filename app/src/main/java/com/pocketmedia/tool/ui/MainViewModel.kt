@@ -102,6 +102,7 @@ class Draft(val operation: Operation) {
     var raw by mutableStateOf(RawTaskConfig())
     var video by mutableStateOf(VideoTaskConfig(mode = VideoMode.CONVERT))
     var audio by mutableStateOf(AudioTaskConfig())
+    var audioMetadata by mutableStateOf<Map<SelectedFile, MediaInfo>>(emptyMap())
     val destination
         get() =
             when (tool) {
@@ -397,6 +398,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (loading || page != Page.EDIT || draft.files.isEmpty()) return
         if (draft.operation.trim && (draft.info?.durationMs ?: 100L) in 1L..99L)
             return say("截取片段至少需要 0.1 秒")
+        draft.audioPreflight()?.let {
+            if (it.pending) return say("正在读取录音时长，请稍候")
+            if (it.blocked) return say("当前上限过小，请提高上限或更换格式")
+        }
         val task = draft.request()
         if (TaskRunnerService.queueFull) return say("等待队列已满，请稍后再添加任务")
         if (!TaskRunnerService.enqueue(context, task)) return say("无法启动任务，请检查后台运行权限后重试")

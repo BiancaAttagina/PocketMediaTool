@@ -18,7 +18,7 @@ enum class Operation(val type: MediaTab, val title: String, val hint: String) {
     VIDEO_SPLIT(MediaTab.VIDEO, "分成多段", "按时长、段数或大小"),
     VIDEO_EXTRACT(MediaTab.VIDEO, "提取音频", "MP3、M4A、FLAC、WAV"),
     AUDIO_FORMAT(MediaTab.AUDIO, "转换格式", "MP3、M4A、Opus、FLAC、WAV"),
-    AUDIO_COMPRESS(MediaTab.AUDIO, "压缩音频", "指定目标文件大小"),
+    AUDIO_COMPRESS(MediaTab.AUDIO, "压缩音频", "设置文件大小上限"),
     AUDIO_TRIM(MediaTab.AUDIO, "截取片段", "选择一段保留"),
     AUDIO_SPLIT(MediaTab.AUDIO, "分成多段", "按时长、段数或大小");
 
@@ -74,7 +74,7 @@ fun Operation.newDraft(files: List<SelectedFile>, info: MediaInfo?): Draft {
                 audio =
                     audio.copy(
                         mode = AudioMode.TARGET_SIZE,
-                        targetSizeBytes = sizeGoal(files, audio.targetSizeBytes),
+                        targetSizeBytes = initialAudioLimit(files, info),
                     )
             Operation.AUDIO_TRIM,
             Operation.AUDIO_SPLIT ->

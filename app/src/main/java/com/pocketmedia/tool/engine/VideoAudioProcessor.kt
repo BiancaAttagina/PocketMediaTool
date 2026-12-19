@@ -314,106 +314,27 @@ class VideoAudioProcessor(
                     }
 
                     AudioMode.TARGET_SIZE -> {
-                        val outFile =
-                            File(workDir, "${baseName}_target.${config.outputFormat.extension}")
-                        require(info.durationMs > 0) { "无法读取时长，请尝试直接转换" }
-                        val durationSec = (info.durationMs / 1000.0).coerceAtLeast(0.5)
-                        if (config.outputFormat.isLossless) {
-                            val args =
-                                buildAudioEncodeArgs(
-                                    cachedInput,
-                                    outFile,
-                                    config.outputFormat,
-                                    0,
-                                    config.sampleRate,
-                                    config.channels,
-                                )
-                            runFfmpegWithProgress(
-                                args,
-                                info.durationMs,
-                                baseFrac,
-                                spanFrac,
-                                "正在处理无损音频…",
-                            )
-                            if (outFile.length() > config.targetSizeBytes) {
-                                warnings.add(
-                                    "${file.displayName}：${config.outputFormat.label} 为无损格式，输出 ${Formatters.formatSize(outFile.length())} 无法压到目标大小，建议改用 AAC 或 Opus"
-                                )
+                        val plan = planAudio(config, info)
+                        require(plan.feasible) {
+                            "上限过小，当前设置至少需要 ${audioSize(roundAudioLimitUp(plan.minimumBytes))}，请提高上限或换用 Opus"
+                        }
+                        val outFile = File(workDir, "limited_$idx.${plan.format.extension}")
+                        try {
+                            val bits = encodeLimitedAudio(cachedInput, outFile, plan, info.durationMs, baseFrac, spanFrac)
+                            check(outFile.length() in 1..plan.limit) {
+                                "无法在 ${audioSize(plan.limit)} 内保存完整录音，请提高上限或换用其他格式"
                             }
-                            val record =
-                                saveOutput(
-                                    context,
-                                    outFile,
-                                    outFile.name,
-                                    config.outputFormat.mimeType,
-                                    OutputKind.AUDIO,
-                                    "无损格式",
-                                )
+                            val record = saveOutput(
+                                context,
+                                outFile,
+                                "${baseName}_target.${plan.format.extension}",
+                                plan.format.mimeType,
+                                OutputKind.AUDIO,
+                                "上限 ${audioSize(plan.limit)} · ${plan.details(bits)}",
+                            )
                             outputs.add(record.also(saved))
                             totalOut += record.sizeBytes
-                            outFile.delete()
-                        } else {
-                            var kbps =
-                                ((config.targetSizeBytes * 8.0 * 0.94 / durationSec) / 1000.0)
-                                    .roundToInt()
-                                    .coerceIn(16, 320)
-                            val args =
-                                buildAudioEncodeArgs(
-                                    cachedInput,
-                                    outFile,
-                                    config.outputFormat,
-                                    kbps,
-                                    config.sampleRate,
-                                    config.channels,
-                                )
-                            runFfmpegWithProgress(
-                                args,
-                                info.durationMs,
-                                baseFrac,
-                                spanFrac * 0.75f,
-                                "正在按目标大小压缩 (${kbps} kbps)…",
-                            )
-
-                            if (outFile.length() > config.targetSizeBytes && kbps > 16) {
-                                val nextKbps =
-                                    (kbps * (config.targetSizeBytes * 0.90 / outFile.length()))
-                                        .roundToInt()
-                                        .coerceIn(12, kbps - 4)
-                                outFile.delete()
-                                val retryArgs =
-                                    buildAudioEncodeArgs(
-                                        cachedInput,
-                                        outFile,
-                                        config.outputFormat,
-                                        nextKbps,
-                                        config.sampleRate,
-                                        config.channels,
-                                    )
-                                runFfmpegWithProgress(
-                                    retryArgs,
-                                    info.durationMs,
-                                    baseFrac + spanFrac * 0.75f,
-                                    spanFrac * 0.25f,
-                                    "微调码率重试 (${nextKbps} kbps)…",
-                                )
-                                kbps = nextKbps
-                            }
-                            if (outFile.length() > config.targetSizeBytes) {
-                                warnings.add(
-                                    "${file.displayName}：已尽量压至 ${Formatters.formatSize(outFile.length())}，略大于目标 ${Formatters.formatSize(config.targetSizeBytes)}"
-                                )
-                            }
-                            val record =
-                                saveOutput(
-                                    context,
-                                    outFile,
-                                    outFile.name,
-                                    config.outputFormat.mimeType,
-                                    OutputKind.AUDIO,
-                                    "$kbps kbps",
-                                )
-                            outputs.add(record.also(saved))
-                            totalOut += record.sizeBytes
+                        } finally {
                             outFile.delete()
                         }
                     }
@@ -500,6 +421,49 @@ class VideoAudioProcessor(
         }
 
         return ImageProcessor.BatchResult(outputs, warnings, totalIn, totalOut)
+    }
+
+    private fun encodeLimitedAudio(
+        input: File,
+        output: File,
+        plan: AudioPlan,
+        durationMs: Long,
+        base: Float,
+        span: Float,
+    ): Int {
+        var bits = plan.bps
+        // Never truncate a recording with -fs. Only publish a complete encode that fits.
+        for (attempt in 1..3) {
+            val args = mutableListOf(
+                "-y", "-i", input.absolutePath, "-map", "0:a:0", "-vn",
+                "-map_metadata", "-1", "-map_chapters", "-1",
+                "-ar", plan.rate.toString(), "-ac", plan.channels.toString(),
+            )
+            when (plan.format) {
+                AudioOutputFormat.AAC -> {
+                    args.addAll(listOf("-c:a", "aac"))
+                    // At low bitrates the fast AAC quantizer can lose speech detail.
+                    if (bits >= 64000) args.addAll(listOf("-aac_coder", "fast"))
+                }
+                AudioOutputFormat.MP3 -> args.addAll(listOf("-c:a", "libmp3lame"))
+                AudioOutputFormat.OPUS -> args.addAll(listOf("-c:a", "libopus", "-vbr", "off"))
+                else -> error("无损格式不支持文件上限")
+            }
+            args.addAll(listOf("-b:a", bits.toString(), output.absolutePath))
+            val stage = if (attempt == 1) "正在压缩" else "调整码率，第 ${attempt} 次压缩"
+            val message = "$stage · ${decimal(bits / 1000.0)} kbps"
+            onProgress(base, message)
+            runFfmpegWithProgress(args.toTypedArray(), durationMs, base, span * .99f, message)
+            checkCancelled()
+            val actual = output.length()
+            check(actual > 0) { "未生成有效音频" }
+            if (actual <= plan.limit) {
+                onProgress(base + span * .99f, "已符合大小上限，正在保存…")
+                return bits
+            }
+            bits = plan.lowerBitrate(bits, actual) ?: break
+        }
+        error("无法在 ${audioSize(plan.limit)} 内保留完整录音，未保存超限文件。请提高上限或更换格式。")
     }
 
     private fun encodeVideoToTargetSize(
