@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">口袋媒体工具</string>
+    <string name="notif_channel_name">媒体处理任务</string>
+    <string name="notif_channel_desc">显示图片、RAW、视频和音频本地处理进度</string>
+</resources>
