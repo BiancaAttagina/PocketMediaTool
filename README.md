@@ -1,73 +1,49 @@
-# 格式转换
+<h1 align="center">PocketMediaTool</h1>
+<p align="center">
+  <strong>安卓音视频与图片转换器</strong><br>
+  压缩长录音、从视频提取音频，或把相机 RAW 转成 JPG。<br>
+  文件在手机上处理，可离线使用，无需账号。
+</p>
+<p align="center">
+  <strong><a href="https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.5.0/PocketMediaTool-v2.5.0.apk">下载 Android APK</a></strong>
+  · <a href="docs/guide.md">使用指南</a>
+  · <a href="docs/README.en.md">English</a>
+</p>
 
-在安卓手机上处理音频、照片、相机原片和视频。媒体在本机转换，无需账号。打开时默认向 GitHub 检查正式版，可在设置关闭。
+<p align="center">
+  <img src="docs/screenshots/audio.png" width="31%" alt="音频主页，可转换格式、压缩录音、截取片段或分段">
+  <img src="docs/screenshots/photos.png" width="31%" alt="照片主页，可转换图片、缩小尺寸、切分长图或处理 RAW 原片">
+  <img src="docs/screenshots/video.png" width="31%" alt="视频主页，可转换格式、压缩、剪切或提取音频">
+</p>
 
-[下载 2.5 正式版 APK](https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.5.0/PocketMediaTool-v2.5.0.apk) · [发布说明、源码和校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.5.0) · Android 8.0 或更高版本，ARM64 处理器。
+适用于 **Android 8.0 及以上的 ARM64 手机**。安装后，桌面上的应用名是「格式转换」。已安装正式版可在「设置 → 检查更新」中升级。[最新正式版与校验文件](https://github.com/BiancaAttagina/PocketMediaTool/releases/latest)
 
-## 从哪里开始
+## 能做什么
 
-首页底部依次是「音频、照片、视频」。首次安装默认打开音频，以后记住上次使用的分类。相机原片放在「照片」列表最下方的「RAW 原片」中。点操作会直接打开相应的文件选择器。也可先选文件再挑操作，或从相册和文件管理器分享进来。
+| 想做的事 | 在哪里操作 |
+| --- | --- |
+| 把一段长录音压到 20 MB 以内 | **音频 → 压缩音频**。可选 M4A、MP3 或 Opus，导出前查看预计大小和码率。 |
+| 转换或剪短录音 | **音频**。支持 MP3、M4A、Opus、FLAC、WAV，可截取一段或拆成多个文件。 |
+| 把照片转成 JPG，或把长截图切成多张 | **照片**。可导出 JPEG、PNG、WebP、AVIF，也能压缩图片或等比缩小。 |
+| 把索尼 ARW 转成 JPG | **照片 → RAW 原片**。可提取相机内嵌的 JPEG，或调整曝光、白平衡和色彩后导出。[RAW 使用说明](docs/raw-looks.md) |
+| 压缩视频，或只留下声音 | **视频**。可转换 MP4、MOV、MKV、WebM，剪切或分段。点「提取音频」可将视频转为 MP3。 |
 
-| 类型 | 可直接选择的操作 | 保存位置 |
-| --- | --- | --- |
-| 音频 | 转换格式、压缩音频、截取片段、分成多段 | Music/PocketMedia |
-| 照片 | 转换格式、压缩照片、调整尺寸、切分长图 | Pictures/PocketMedia |
-| 照片 → RAW 原片 | RAW 转换、提取机内照片 | Pictures/PocketMedia |
-| 视频 | 转换格式、压缩视频、截取片段、分成多段、提取音频 | Movies/PocketMedia，提取的音频在 Music/PocketMedia |
+## 试一次录音压缩
 
-返回首页会保留本次选中的文件与各项操作的设置，换类型后再回来可以接着处理。点文件名右侧的 × 可移除选择。重新选择文件会替换该类型的选择并重置对应参数。视频一次一个，其他类型一次最多 100 个。
+1. 打开「音频 → 压缩音频」，选择一段录音。
+2. 拖动滑杆或点数字输入大小上限。先看预计大小和声道，再点「导出 M4A」。若上限过小，可直接采用建议值。
+3. 可以切换到其他应用，或返回首页添加任务。完成后，在「处理历史」点「打开文件夹」或「分享」。
 
-## 压缩音频
+实测一段 **3 小时、216 MB 的 MP3**，选择 20 MB 上限后得到 **19.49 MB 单声道 M4A**，选择 50 MB 后得到 **48.98 MB 立体声 M4A**。两份录音都保留了完整时长。[查看测试条件与截图](docs/guide.md#实测长录音)
 
-1. 选择「音频 → 压缩音频」。滑动调整上限，或点数字精确输入 KB、MB。长录音可直接点 20、50、70、100 MB。一次选择多个文件时，上限对每个文件单独生效。
-2. 导出前查看预计大小、码率、采样率和声道。自动模式会根据时长和上限调整音质。很小的预算可能转为单声道，适合讲话录音。要保留立体声，可展开「采样率与声道」指定声道，按提示提高上限。
-3. 选择 M4A、MP3 或 Opus。当前设置无法满足应用的最低码率时，可点建议值提高上限，或更换格式。无法预读时长时，应用会在处理前重新检查。
-4. 音频上限按十进制计算，20 MB 即 20,000,000 字节。预计大小包含封装开销和码率余量。应用会核对完整编码后的字节数，必要时降码率重试。仍超限就报错，不保存超限文件，也不会为满足上限截短录音。
+只有「压缩音频」按每个文件的大小上限检查，超限就重试，仍然超限则不保存。照片、视频和按大小分段显示的是估算值。
 
-## 导出过程中
+应用默认在打开时向 GitHub 检查更新，可在设置中关闭。[权限和隐私说明](docs/guide.md#隐私与反馈)
 
-点底部的导出按钮才会创建文件。开始后可以切换到其他应用，或点「返回首页，添加任务」。按系统返回键也会保留任务。新任务按提交顺序排队，轮到后自动开始。
+## 作者与反馈
 
-- 首页左上角「处理历史」显示未完成的任务数。即使没开通知，也可在这里查看进度、取消指定任务、打开保存文件夹或分享结果。
-- 进度页点「取消处理」或「取消排队」后需确认。取消当前任务不会影响其他任务。
-- 历史保留最近 30 条已结束记录，清空记录不会删除已保存的文件。强行停止应用或系统终止进程可能中断任务，届时请重新选择文件。
+作者和维护者是 [@BiancaAttagina](https://github.com/BiancaAttagina)。如果某个格式无法转换，欢迎[反馈问题](https://github.com/BiancaAttagina/PocketMediaTool/issues/new/choose)。请附上手机型号、系统和应用版本、输入格式与操作步骤。反馈内容公开可见，请勿上传私人录音或照片。
 
-导出后点「打开文件夹」或保存位置，进入系统文件管理器。部分系统可能忽略指定的目录，可按界面上的路径查找。点「继续处理」返回首页。
+应用使用 Kotlin 和 Jetpack Compose 开发，音视频处理使用 FFmpeg，RAW 解码使用 LibRaw。项目自有代码按 [GPL-3.0-only](LICENSE) 授权。
 
-## 操作提示
-
-- **照片**可转为 JPEG、WebP、PNG 或 AVIF。动图只导出第一帧。AVIF 编码不可用时会回退到 WebP。尺寸调整保持比例，只缩小。切长图时可以预览切线和张数。
-- **截取片段**保留指定时间范围，可以拖动起止点，或点时间输入秒数。批量音频试听首个文件。少数编码无法在设备上预览。快速截取和无损切分受关键帧限制。
-- **分成多段**按每段时长、段数或大小处理。照片和视频的压缩目标、按大小分段均为估算值，实际大小以导出结果为准。工作期间请留足临时空间。
-
-## RAW 曝光与颜色
-
-选择「照片 → RAW 原片 → RAW 转换」会参考机内照片调整默认亮度。拖动照片下方的曝光滑杆可调节 −3 到 +3 EV，轻点 EV 数值归零。在「调整」中可以关闭自动亮度或更改白平衡。「风格」提供胶片、索尼和 LUT，输出格式、尺寸和拍摄信息归在「导出设置」。选好胶片、索尼风格或 LUT 后，可调整强度、点「看原图」对比或选「原色」移除风格。批量转换预览首张，导出时逐张处理。
-
-想保留相机拍摄时的画面，选择「照片 → RAW 原片 → 提取机内照片」。内嵌 JPEG 的分辨率取决于相机，RAW 曝光和风格设置不会应用到它。[原片兼容性、模拟方法与测试范围](docs/raw-looks.md)
-
-## 安装与更新
-
-- **从 2.4 或 2.3 正式版更新**　启动应用，或点「设置 → 检查更新」。下载 2.5 APK 后直接覆盖安装，保留设置和处理历史。请等正在处理的任务结束后再安装。
-- **第一次安装正式版**　桌面图标名称为「格式转换」。它与原版 1.0、Beta 各自独立。无需卸载旧应用，旧记录和设置保留在原应用内。已导出到公共目录的文件可从系统相册或文件管理器查看。
-- **从 2.1、2.2 或 2.3 Beta 切换**　在「设置 → 检查更新」查找正式版，点下载后按安卓提示打开并安装 APK。安装完成后使用「格式转换」图标。若只想更新测试版，可手动下载 [2.3 Beta](https://github.com/BiancaAttagina/PocketMediaTool/releases/tag/v2.3.0-beta)。
-- **后续更新**　正式版默认在启动时查询 GitHub 的[最新正式发布](https://github.com/BiancaAttagina/PocketMediaTool/releases/latest)。发现新版后可下载、稍后再看或跳过该版。设置中可关闭启动检查、手动检查或开启每日提醒。更新需要用户确认安装。
-- 不需要开启全相册读取权限。Android 8 和 9 导出时需要写入权限。图片默认不复制拍摄位置和 EXIF。其他媒体可能自带元数据，分享前请检查。
-- 反馈请提供版本、安卓版本、操作和报错。GitHub Issues 公开可见，避免上传原片和个人资料。
-
-## 开发
-
-使用 JDK 17、Android SDK 36、Build Tools 35.0.0、NDK 27.2.12479018、CMake 3.22.1。仓库包含 Gradle 8.13 Wrapper，首次构建需要联网。LibRaw 通过脚本下载并校验摘要。
-
-```sh
-bash scripts/prepare-native.sh
-./gradlew testDebugUnitTest lintRelease assembleRelease
-```
-
-未配置个人签名时，正式构建输出 `app/build/outputs/apk/release/app-release-unsigned.apk`。本地试用可运行 `./gradlew assembleDebug`。在专用 Android 10+ ARM64 测试设备上运行 `./gradlew connectedDebugAndroidTest`。设备测试创建合成媒体并清理测试输出。界面截图位于 `app/build/previews/`。
-
-[构建与对应源码](docs/source.md) · [2.0 历史审查](docs/audit.md) · [签名、分发与升级](docs/release.md) · [组件许可](app/src/main/assets/notices/)
-
-## 许可
-
-从 2.3.0 正式版起，项目自有代码按 [GNU GPL 第 3 版](LICENSE) 授权（GPL-3.0-only）。第三方代码和素材保留各自的许可、作者信息和版权声明。程序不附带任何担保。
+[从源码构建](docs/source.md) · [第三方许可](app/src/main/assets/notices/) · [发布与签名](docs/release.md)

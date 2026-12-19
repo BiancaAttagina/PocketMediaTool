@@ -21,6 +21,8 @@ tar -xzf ../PocketMediaTool-v2.5.0-dependencies/LibRaw-0.22.3.tar.gz --strip-com
 
 也可以在干净的 Git 检出中运行 `bash scripts/prepare-native.sh` 获取并校验同一版 LibRaw。未提供个人签名时，正式构建位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。使用 `./gradlew assembleDebug` 可以直接测试自己的修改。修改后重新打包请用自己的密钥签名。若希望与原应用并存，请同时更换应用 ID。
 
+在专用 Android 10 及以上的 ARM64 测试设备上运行 `./gradlew connectedDebugAndroidTest`。设备测试创建合成媒体并清理测试输出。界面截图位于 `app/build/previews/`。另见[签名、分发与升级](release.md)及[早期版本审查](audit.md)。
+
 ## 对应组件
 
 - [LibRaw 0.22.3](https://github.com/LibRaw/LibRaw/tree/0.22.3) 使用 LGPL 2.1 许可选项。可直接替换上述目录中的源码，使用 [CMake 配置](../app/src/main/cpp/CMakeLists.txt) 重新链接原生库。
