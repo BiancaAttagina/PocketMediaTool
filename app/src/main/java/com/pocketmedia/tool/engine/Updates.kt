@@ -23,7 +23,8 @@ private const val CHECK = "release-check"
 
 internal fun versionCode(tag: String): Int? {
     val m =
-        Regex("v([1-9][0-9]{0,3})\\.([0-9]{1,2})\\.([0-9]{1,2})").matchEntire(tag) ?: return null
+        Regex("v([1-9][0-9]{0,3})\\.(0|[1-9][0-9]?)\\.(0|[1-9][0-9]?)").matchEntire(tag)
+            ?: return null
     val (major, minor, patch) = m.destructured
     return major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
 }
@@ -41,6 +42,16 @@ internal fun releaseTag(data: JSONObject): String? {
     }
 }
 
+internal fun shouldOffer(tag: String, current: Int, stable: Boolean, skipped: String?): Boolean {
+    val code = versionCode(tag) ?: return false
+    return tag != skipped && (code > current || (!stable && code == current))
+}
+
+internal fun apkUrl(tag: String): String {
+    requireNotNull(versionCode(tag))
+    return "$RELEASES/download/$tag/PocketMediaTool-$tag.apk"
+}
+
 suspend fun checkRelease(): String? =
     withContext(Dispatchers.IO) {
         val connection =
@@ -50,6 +61,7 @@ suspend fun checkRelease(): String? =
             connection.connectTimeout = 8000
             connection.readTimeout = 10000
             connection.instanceFollowRedirects = false
+            connection.useCaches = false
             connection.setRequestProperty("User-Agent", "PocketMediaTool")
             if (connection.responseCode == 404) return@withContext null
             check(connection.responseCode == 200)
@@ -92,12 +104,13 @@ class UpdateWorker(val context: Context, params: WorkerParameters) :
             } catch (_: Exception) {
                 return Result.failure()
             } ?: return Result.success()
-        val code = versionCode(tag) ?: return Result.success()
         if (
-            code < BuildConfig.VERSION_CODE ||
-                (code == BuildConfig.VERSION_CODE && BuildConfig.BUILD_TYPE == "release") ||
-                prefs.getString("notified", null) == tag ||
-                !prefs.getBoolean("updates", false)
+            !shouldOffer(
+                tag,
+                BuildConfig.VERSION_CODE,
+                BuildConfig.BUILD_TYPE == "release",
+                prefs.getString("skipRelease", null),
+            ) || prefs.getString("notified", null) == tag || !prefs.getBoolean("updates", false)
         )
             return Result.success()
         val manager =

@@ -10,8 +10,10 @@ import androidx.exifinterface.media.ExifInterface
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
 import com.pocketmedia.tool.model.Formatters
+import com.pocketmedia.tool.model.Grade
 import com.pocketmedia.tool.model.ImageMode
 import com.pocketmedia.tool.model.ImageTaskConfig
+import com.pocketmedia.tool.model.Look
 import com.pocketmedia.tool.model.OutputFileRecord
 import com.pocketmedia.tool.model.OutputImageFormat
 import com.pocketmedia.tool.model.OutputKind
@@ -174,162 +176,59 @@ class ImageProcessor(
             val cachedRaw = StorageHelper.copyUriToCache(context, file, workDir, "raw$index")
             try {
                 val baseName = Formatters.baseName(file.displayName)
-                var handled = false
-                var decodeNote = ""
-
-                // 模式：极速提取内嵌 JPEG 预览
-                if (config.decodeMode == RawDecodeMode.EMBEDDED_FIRST && RawNative.isLoaded) {
-                    val thumbFile = File(workDir, "thumb_${System.nanoTime()}.jpg")
-                    val rc =
-                        RawNative.nativeExtractEmbeddedJpeg(
-                            cachedRaw.absolutePath,
-                            thumbFile.absolutePath,
-                            1000,
-                        )
-                    if (rc == 0 && thumbFile.exists() && thumbFile.length() > 10_000L) {
-                        // Re-encode embedded previews so existing GPS and camera tags cannot bypass
-                        // privacy settings.
-                        val thumbBitmap =
-                            runCatching { decodeStandardImage(thumbFile, workDir).bitmap }
-                                .getOrNull()
-                        thumbFile.delete()
-                        if (thumbBitmap != null) {
-                            try {
-                                val result =
-                                    encodeWithOptionalTarget(
-                                        bitmap = thumbBitmap,
-                                        format = config.outputFormat,
-                                        baseQuality = config.quality,
-                                        enableTargetSize = config.enableTargetSize,
-                                        targetSizeBytes = config.targetSizeBytes,
-                                        maxLongEdge = config.maxLongEdge,
-                                        sourceForExif = if (config.keepExif) cachedRaw else null,
-                                        keepGps = config.keepGps,
-                                        workDir = workDir,
-                                    )
-                                val outName = "${baseName}_preview.${result.actualFormat.extension}"
-                                val record =
-                                    saveOutput(
-                                        context = context,
-                                        sourceFile = result.file,
-                                        desiredName = outName,
-                                        mimeType = result.actualFormat.mimeType,
-                                        kind = OutputKind.IMAGE,
-                                        note = ("内嵌预览 · " + result.note).trim(' ', '·'),
-                                    )
-                                outputs.add(record.also(saved))
-                                totalOutputBytes += record.sizeBytes
-                                result.file.delete()
-                                if (result.warning.isNotEmpty())
-                                    warnings.add("${file.displayName}：${result.warning}")
-                                handled = true
-                            } finally {
-                                if (!thumbBitmap.isRecycled) thumbBitmap.recycle()
-                            }
-                        }
-                    } else {
-                        thumbFile.delete()
-                        decodeNote = "无高清内嵌预览，已自动完整显影"
+                val decoded =
+                    decodeRaw(cachedRaw, workDir, config) {
+                        warnings.add("${file.displayName}：$it")
                     }
-                }
-
-                if (!handled) {
+                val bitmap = decoded.bitmap
+                try {
                     checkCancelled()
-                    onProgress(
-                        baseProgress + 0.35f / files.size.coerceAtLeast(1),
-                        "LibRaw 显影解码 ${index + 1}/${files.size}：${file.displayName}",
-                    )
-                    var bitmap: Bitmap? = null
-                    var usedEngine = "LibRaw 0.22.3"
-                    var lastLibRawErr = 0
-
-                    if (RawNative.isLoaded) {
-                        val err = IntArray(1)
-                        bitmap =
-                            RawNative.nativeDecodeToBitmap(
-                                cachedRaw.absolutePath,
-                                config.autoEnhance,
-                                config.halfSize,
-                                config.useCameraWb,
-                                err,
-                            )
-                        lastLibRawErr = err[0]
-
-                        // 内存紧张自动回退半尺寸
-                        if (bitmap == null && !config.halfSize && lastLibRawErr == -1011) {
-                            warnings.add("${file.displayName}：内存不足，已自动使用半尺寸模式解码")
-                            bitmap =
-                                RawNative.nativeDecodeToBitmap(
-                                    cachedRaw.absolutePath,
-                                    config.autoEnhance,
-                                    true,
-                                    config.useCameraWb,
-                                    err,
-                                )
-                            lastLibRawErr = err[0]
-                            usedEngine = "LibRaw (半尺寸)"
-                        }
-                    }
-
-                    // 兜底：部分新手机 DNG 1.7 (JPEG XL 压缩) LibRaw 独立版不支持，尝试系统 ImageDecoder 解码
-                    if (bitmap == null) {
-                        onProgress(
-                            baseProgress + 0.55f / files.size.coerceAtLeast(1),
-                            "尝试系统解码器兜底：${file.displayName}",
+                    val grade =
+                        if (config.decodeMode == RawDecodeMode.EMBEDDED_FIRST) Grade()
+                        else config.grade
+                    val resolved =
+                        grade.resolve(if (grade.look == Look.CAMERA) sonyStyle(cachedRaw) else null)
+                    if (grade.look == Look.CAMERA && resolved == Look.NONE)
+                        warnings.add("${file.displayName}：无法匹配机内风格，已用原色显影")
+                    val graded = applyGrade(bitmap, grade, resolved)
+                    checkCancelled()
+                    val result =
+                        encodeWithOptionalTarget(
+                            bitmap = bitmap,
+                            format = config.outputFormat,
+                            baseQuality = config.quality,
+                            enableTargetSize = config.enableTargetSize,
+                            targetSizeBytes = config.targetSizeBytes,
+                            maxLongEdge = config.maxLongEdge,
+                            sourceForExif = if (config.keepExif) cachedRaw else null,
+                            keepGps = config.keepGps,
+                            workDir = workDir,
                         )
-                        bitmap =
-                            runCatching {
-                                    decodeStandardImage(cachedRaw, workDir, allowFfmpeg = false)
-                                        .bitmap
-                                }
-                                .getOrNull()
-                        if (bitmap != null) {
-                            usedEngine = "系统 DNG 解码器"
-                            warnings.add(
-                                "${file.displayName}：LibRaw 未能直接解开（${RawNative.errorMessage(lastLibRawErr)}），已切换系统解码器完成转换"
+                    if (result.warning.isNotEmpty())
+                        warnings.add("${file.displayName}：${result.warning}")
+                    val note =
+                        listOf(
+                                decoded.note,
+                                if (graded) "${resolved.title} · ${grade.strength}%" else "",
+                                result.note,
                             )
-                        }
-                    }
-
-                    if (bitmap == null) {
-                        throw IllegalStateException(
-                            "RAW 解码失败：${RawNative.errorMessage(lastLibRawErr)}（如为极新的 JPEG XL 压缩 DNG，当前系统解码器暂不支持）"
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                    val suffix = if (decoded.embedded) "preview" else "raw"
+                    val record =
+                        saveOutput(
+                            context,
+                            result.file,
+                            "${baseName}_$suffix.${result.actualFormat.extension}",
+                            result.actualFormat.mimeType,
+                            OutputKind.IMAGE,
+                            note,
                         )
-                    }
-
-                    try {
-                        val result =
-                            encodeWithOptionalTarget(
-                                bitmap = bitmap,
-                                format = config.outputFormat,
-                                baseQuality = config.quality,
-                                enableTargetSize = config.enableTargetSize,
-                                targetSizeBytes = config.targetSizeBytes,
-                                maxLongEdge = config.maxLongEdge,
-                                sourceForExif = if (config.keepExif) cachedRaw else null,
-                                keepGps = config.keepGps,
-                                workDir = workDir,
-                            )
-                        if (result.warning.isNotEmpty())
-                            warnings.add("${file.displayName}：${result.warning}")
-                        val noteParts =
-                            listOf(usedEngine, decodeNote, result.note).filter { it.isNotBlank() }
-                        val outName = "${baseName}_raw.${result.actualFormat.extension}"
-                        val record =
-                            saveOutput(
-                                context = context,
-                                sourceFile = result.file,
-                                desiredName = outName,
-                                mimeType = result.actualFormat.mimeType,
-                                kind = OutputKind.IMAGE,
-                                note = noteParts.joinToString(" · "),
-                            )
-                        outputs.add(record.also(saved))
-                        totalOutputBytes += record.sizeBytes
-                        result.file.delete()
-                    } finally {
-                        if (!bitmap.isRecycled) bitmap.recycle()
-                    }
+                    outputs.add(record.also(saved))
+                    totalOutputBytes += record.sizeBytes
+                    result.file.delete()
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -343,7 +242,132 @@ class ImageProcessor(
         return BatchResult(outputs, warnings, totalInputBytes, totalOutputBytes)
     }
 
-    private data class DecodedBitmap(val bitmap: Bitmap, val note: String = "")
+    private data class DecodedBitmap(
+        val bitmap: Bitmap,
+        val note: String = "",
+        val embedded: Boolean = false,
+    )
+
+    internal data class RawPreview(
+        val image: Bitmap,
+        val camera: String,
+        val style: String?,
+        val source: String,
+    )
+
+    internal fun preview(file: SelectedFile, config: RawTaskConfig): RawPreview {
+        val dir = StorageHelper.createWorkDir(context, "preview_${java.util.UUID.randomUUID()}")
+        try {
+            val raw = StorageHelper.copyUriToCache(context, file, dir)
+            checkCancelled()
+            val info = RawNative.inspect(raw.absolutePath)
+            val style = sonyStyle(raw)
+            val decoded = decodeRaw(raw, dir, config.copy(halfSize = true), preview = true) {}
+            val full = decoded.bitmap
+            val scale = minOf(1f, 900f / max(full.width, full.height))
+            val scaled =
+                try {
+                    Bitmap.createScaledBitmap(
+                        full,
+                        max(1, (full.width * scale).roundToInt()),
+                        max(1, (full.height * scale).roundToInt()),
+                        true,
+                    )
+                } catch (e: Throwable) {
+                    full.recycle()
+                    throw e
+                }
+            val source =
+                when {
+                    decoded.embedded -> decoded.note
+                    config.decodeMode == RawDecodeMode.EMBEDDED_FIRST -> "缺少机内预览，已改用显影"
+                    else -> "显影预览"
+                }
+            if (full !== scaled) full.recycle()
+            return RawPreview(scaled, info.model, style, source)
+        } finally {
+            StorageHelper.cleanDir(dir)
+        }
+    }
+
+    // Re-encode the JPEG so the privacy switches also apply to camera previews.
+    private fun decodeRaw(
+        raw: File,
+        dir: File,
+        config: RawTaskConfig,
+        preview: Boolean = false,
+        warn: (String) -> Unit,
+    ): DecodedBitmap {
+        if (config.decodeMode == RawDecodeMode.EMBEDDED_FIRST) {
+            val file = File(dir, "embedded.jpg")
+            try {
+                if (
+                    RawNative.isLoaded &&
+                        RawNative.nativeExtractEmbeddedJpeg(raw.path, file.path, 1000) == 0 &&
+                        file.length() > 10000
+                ) {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.path, options)
+                    val width = options.outWidth
+                    val height = options.outHeight
+                    if (width >= 1000 && height > 0) {
+                        options.inJustDecodeBounds = false
+                        options.inSampleSize = if (preview) previewSampleSize(width, height) else 1
+                        val photo = BitmapFactory.decodeFile(file.path, options)
+                        if (photo != null) {
+                            val rotation =
+                                ExifHelper.readOrientation(file).takeIf { it > 1 }
+                                    ?: ExifHelper.readOrientation(raw)
+                            val oriented = applyExifOrientation(photo, rotation)
+                            val size =
+                                if (rotation in 5..8) "$height × $width" else "$width × $height"
+                            return DecodedBitmap(
+                                oriented,
+                                if (preview) "机内 JPEG · $size" else "机内 JPEG",
+                                true,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                file.delete()
+            }
+            warn("没有可用的机内预览，已改用原色显影")
+        }
+        checkCancelled()
+        val err = IntArray(1)
+        if (RawNative.isLoaded) {
+            fun decode(half: Boolean) =
+                RawNative.nativeDecodeToBitmap(
+                    raw.path,
+                    config.autoEnhance,
+                    half,
+                    config.useCameraWb,
+                    err,
+                )
+            decode(config.halfSize)?.let {
+                return DecodedBitmap(it, "LibRaw 0.22.3")
+            }
+            if (!config.halfSize && err[0] == -1011) {
+                warn("内存不足，改用半尺寸显影")
+                decode(true)?.let {
+                    return DecodedBitmap(it, "LibRaw 半尺寸")
+                }
+            }
+        }
+        checkCancelled()
+        val fallback =
+            runCatching { decodeStandardImage(raw, dir, false).bitmap }.getOrNull()
+                ?: error("RAW 解码失败：${RawNative.errorMessage(err[0])}")
+        warn("已切换系统解码器，部分显影参数可能不生效")
+        if (fallback.isMutable && fallback.config == Bitmap.Config.ARGB_8888)
+            return DecodedBitmap(fallback, "系统解码器")
+        return try {
+            DecodedBitmap(checkNotNull(fallback.copy(Bitmap.Config.ARGB_8888, true)), "系统解码器")
+        } finally {
+            fallback.recycle()
+        }
+    }
 
     private fun decodeStandardImage(
         file: File,
@@ -749,3 +773,22 @@ class ImageProcessor(
 }
 
 class CancellationException : RuntimeException("任务已取消")
+
+internal fun applyGrade(bitmap: Bitmap, grade: Grade, resolved: Look): Boolean {
+    val cube = grade.cubeFor(resolved) ?: return false
+    check(
+        bitmap.isMutable &&
+            RawNative.isLoaded &&
+            RawNative.nativeGrade(bitmap, cube.rgb, cube.size, grade.strength)
+    ) {
+        "无法应用所选风格"
+    }
+    return true
+}
+
+// BitmapFactory.Options may leave inSampleSize at zero after the bounds-only pass.
+internal fun previewSampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    while (max(width, height) / sample > 1800) sample *= 2
+    return sample
+}

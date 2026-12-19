@@ -16,14 +16,16 @@ object RawNative {
 
     external fun nativeGetVersion(): String
 
-    external fun nativeInspect(inputPath: String): String
+    @Synchronized external fun nativeInspect(inputPath: String): String
 
+    @Synchronized
     external fun nativeExtractEmbeddedJpeg(
         inputPath: String,
         outputPath: String,
         minWidth: Int,
     ): Int
 
+    @Synchronized
     external fun nativeDecodeToBitmap(
         inputPath: String,
         useAutoEnhance: Boolean,
@@ -31,6 +33,8 @@ object RawNative {
         useCameraWb: Boolean,
         outError: IntArray,
     ): Bitmap?
+
+    external fun nativeGrade(bitmap: Bitmap, table: FloatArray, size: Int, strength: Int): Boolean
 
     external fun nativeErrorMessage(code: Int): String
 

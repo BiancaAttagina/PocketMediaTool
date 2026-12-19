@@ -152,6 +152,7 @@ data class ImageTaskConfig(
 )
 
 data class RawTaskConfig(
+    val grade: Grade = Grade(),
     val decodeMode: RawDecodeMode = RawDecodeMode.AUTO_DEVELOP,
     val outputFormat: OutputImageFormat = OutputImageFormat.JPEG,
     val quality: Int = 92,

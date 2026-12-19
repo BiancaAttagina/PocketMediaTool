@@ -49,6 +49,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.checkOnOpen()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         route(intent)
@@ -160,6 +165,33 @@ fun PocketMediaRoot(vm: MainViewModel) {
         vm.messages.collect {
             state.currentSnackbarData?.dismiss()
             state.showSnackbar(it)
+        }
+    }
+    if (!vm.loading && vm.page in listOf(Page.HOME, Page.SETTINGS)) {
+        vm.offer?.let { tag ->
+            val stable = BuildConfig.BUILD_TYPE == "release"
+            AlertDialog(
+                onDismissRequest = { vm.dismissRelease() },
+                title = { Heading(if (stable) "发现新版本 $tag" else "正式版 $tag 已发布") },
+                text = {
+                    Column {
+                        Text("当前版本 ${BuildConfig.VERSION_NAME}")
+                        Text(
+                            if (stable) "将从 GitHub 下载 APK，打开文件后按系统提示确认安装。"
+                            else "正式版与测试版分开安装，任务记录不互通。下载后请打开 APK 确认安装。",
+                            Modifier.padding(top = 10.dp),
+                        )
+                        TextButton({ openRelease(vm, "$RELEASES/tag/$tag") }) { Text("查看更新说明") }
+                        TextButton({ vm.dismissRelease(true) }) { Text("跳过此版") }
+                    }
+                },
+                confirmButton = {
+                    Button({ if (openRelease(vm, apkUrl(tag))) vm.dismissRelease() }) {
+                        Text("下载 APK")
+                    }
+                },
+                dismissButton = { TextButton({ vm.dismissRelease() }) { Text("稍后") } },
+            )
         }
     }
     val edit = vm.page == Page.EDIT
@@ -278,3 +310,15 @@ fun PocketMediaRoot(vm: MainViewModel) {
         }
     }
 }
+
+private fun openRelease(vm: MainViewModel, url: String): Boolean =
+    runCatching {
+            vm.context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        }
+        .getOrElse {
+            vm.say("没有可用的浏览器")
+            false
+        }

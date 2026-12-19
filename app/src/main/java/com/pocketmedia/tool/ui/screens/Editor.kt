@@ -64,6 +64,21 @@ fun Editor(vm: MainViewModel, pick: () -> Unit) {
                     Icon(Icons.Rounded.AddCircle, null, tint = colors.primary)
                 }
             }
+        } else if (d.tool == MediaTab.RAW && files.size == 1) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    first.displayName,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                )
+                Small(Formatters.formatSize(first.sizeBytes))
+                TextButton(pick, enabled = !vm.loading) { Text(if (vm.loading) "读取中" else "重选") }
+            }
         } else
             Panel {
                 Row(

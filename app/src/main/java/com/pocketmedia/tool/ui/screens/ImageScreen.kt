@@ -85,7 +85,7 @@ fun PictureAdvanced(d: Draft) {
     val format = if (raw) r.outputFormat else c.outputFormat
     val exif = if (raw) r.keepExif else c.keepExif
     Advanced {
-        if (raw) {
+        if (raw && r.decodeMode == RawDecodeMode.AUTO_DEVELOP) {
             Toggle("自动优化亮度", r.autoEnhance) { d.raw = r.copy(autoEnhance = it) }
             Toggle("使用相机白平衡", r.useCameraWb) { d.raw = r.copy(useCameraWb = it) }
             Toggle("半尺寸显影", r.halfSize, "完整显影时节省内存") { d.raw = r.copy(halfSize = it) }

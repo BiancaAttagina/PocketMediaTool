@@ -79,10 +79,8 @@ fun Settings(vm: MainViewModel) {
                                 result =
                                     when {
                                         tag == null -> "尚无可用的新版安装包"
-                                        versionCode(tag)!! > BuildConfig.VERSION_CODE ||
-                                            (versionCode(tag) == BuildConfig.VERSION_CODE &&
-                                                BuildConfig.BUILD_TYPE != "release") ->
-                                            "发现正式版 $tag，请打开下方发布页".also { available = tag }
+                                        vm.presentRelease(tag, true) ->
+                                            "发现正式版 $tag".also { available = tag }
                                         else -> "当前已是最新版本"
                                     }
                             } catch (_: Exception) {
@@ -93,6 +91,7 @@ fun Settings(vm: MainViewModel) {
                         }
                 },
             )
+            Toggle("打开时检查更新", vm.atLaunch, "向 GitHub 查询正式版，有新版时弹窗提示。") { vm.setLaunchUpdates(it) }
             Toggle("新版本提醒", updates, "开启后每天联网检查一次，有新版时通知你，由你决定是否安装。") {
                 when {
                     !it -> schedule(false)
@@ -121,7 +120,7 @@ fun Settings(vm: MainViewModel) {
             )
             Line(
                 "源代码与开源许可",
-                "LibRaw · FFmpegKit · AndroidX",
+                "LibRaw · Hncs · FFmpegKit · AndroidX",
                 Icons.Rounded.Code,
                 action = { notices = true },
             )

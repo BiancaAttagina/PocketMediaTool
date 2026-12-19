@@ -45,6 +45,38 @@ class DeviceTest {
     }
 
     @Test
+    fun nativeColorCube() {
+        val image = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        val original = 0xff3355cc.toInt()
+        image.eraseColor(original)
+        val swap =
+            Cube.read(
+                ("LUT_3D_SIZE 2\n" + "0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1")
+                    .byteInputStream()
+            )
+        assertTrue(RawNative.nativeGrade(image, swap.rgb, 2, 100))
+        assertEquals(0xffcc5533.toInt(), image.getPixel(2, 2))
+        assertTrue(RawNative.nativeGrade(image, swap.rgb, 2, 50))
+        assertEquals(0xff805580.toInt(), image.getPixel(2, 2))
+        assertFalse(RawNative.nativeGrade(image, swap.rgb, 3, 100))
+        for (look in listOf(Look.X, Look.M, Look.VV, Look.BW)) {
+            image.eraseColor(original)
+            image.setPixel(1, 0, android.graphics.Color.WHITE)
+            image.setPixel(2, 0, android.graphics.Color.BLACK)
+            assertTrue(applyGrade(image, Grade(look), look))
+            val value = image.getPixel(0, 0)
+            if (look == Look.M) {
+                // This curve leaves the middle range untouched. Check both ends separately.
+                assertEquals(original, value)
+                assertEquals(227, image.getPixel(1, 0) and 255)
+                assertEquals(13, image.getPixel(2, 0) and 255)
+            } else assertNotEquals(look.title, original, value)
+            if (look == Look.BW) assertEquals((value shr 16) and 255, value and 255)
+        }
+        image.recycle()
+    }
+
+    @Test
     fun syntheticDng() {
         // Minimal 16-bit uncompressed Bayer test chart, no camera or user metadata.
         val buf =

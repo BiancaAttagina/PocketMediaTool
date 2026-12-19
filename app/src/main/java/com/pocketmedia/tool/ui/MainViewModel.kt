@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketmedia.tool.BuildConfig
 import com.pocketmedia.tool.engine.*
 import com.pocketmedia.tool.model.*
 import kotlinx.coroutines.*
@@ -130,6 +131,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val preferences = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var atLaunch by mutableStateOf(preferences.getBoolean("atLaunch", !BuildConfig.DEBUG))
+        private set
+
+    var offer by mutableStateOf<String?>(null)
+        private set
+
+    private var lastCheck: Long? = null
+    private var checkJob: Job? = null
+
+    fun setLaunchUpdates(enabled: Boolean) {
+        atLaunch = enabled
+        preferences.edit().putBoolean("atLaunch", enabled).apply()
+        if (!enabled) {
+            checkJob?.cancel()
+            offer = null
+        }
+    }
+
+    internal fun checkOnOpen(fetch: suspend () -> String? = ::checkRelease) {
+        if (!atLaunch || offer != null || checkJob?.isActive == true) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        // Ignore rotations and short trips to system pickers.
+        if (lastCheck?.let { now - it < 60_000L } == true) return
+        lastCheck = now
+        checkJob =
+            viewModelScope.launch {
+                val tag = runCatching { fetch() }.getOrNull() ?: return@launch
+                if (isActive && atLaunch) presentRelease(tag, false)
+            }
+    }
+
+    fun presentRelease(tag: String, manual: Boolean): Boolean {
+        val skip = if (manual) null else preferences.getString("skipRelease", null)
+        if (!shouldOffer(tag, BuildConfig.VERSION_CODE, BuildConfig.BUILD_TYPE == "release", skip))
+            return false
+        offer = tag
+        return true
+    }
+
+    fun dismissRelease(skip: Boolean = false) {
+        if (skip) preferences.edit().putString("skipRelease", offer).apply()
+        offer = null
+    }
+
     var theme by mutableIntStateOf(preferences.getInt("theme", 0))
     var page by mutableStateOf(Page.HOME)
     var draft by mutableStateOf(Draft(MediaTab.IMAGE))

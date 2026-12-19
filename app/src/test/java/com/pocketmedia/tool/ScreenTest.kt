@@ -53,6 +53,32 @@ class ScreenTest {
     }
 
     @Test
+    fun updatePrompt() {
+        val vm =
+            rule.runOnIdle {
+                androidx.lifecycle
+                    .ViewModelProvider(rule.activity)[
+                        com.pocketmedia.tool.ui.MainViewModel::class.java]
+            }
+        rule.runOnIdle {
+            vm.checkOnOpen { error("Disabled") }
+            vm.setLaunchUpdates(true)
+            vm.checkOnOpen { "v2.2.0" }
+        }
+        rule.onNodeWithText("下载 APK").assertIsDisplayed()
+        rule.onNodeWithText("稍后").performClick()
+        rule.runOnIdle { org.junit.Assert.assertTrue(vm.presentRelease("v2.2.0", false)) }
+        rule.onNodeWithText("跳过此版").performClick()
+        rule.runOnIdle {
+            org.junit.Assert.assertFalse(vm.presentRelease("v2.2.0", false))
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.2.0", true))
+            vm.dismissRelease()
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.2.1", false))
+        }
+        rule.onNodeWithText("正式版 v2.2.1 已发布").assertIsDisplayed()
+    }
+
+    @Test
     fun mainFlow() {
         rule.onNodeWithText("选择文件").assertIsDisplayed()
         shot("home")
@@ -85,7 +111,8 @@ class ScreenTest {
         rule.onNodeWithText("目标大小").assertExists()
         rule.onNodeWithContentDescription("返回工具箱").performClick()
         rule.onNodeWithText("RAW 显影").performScrollTo().performClick()
-        rule.onNodeWithText("快速预览").performClick()
+        rule.onNodeWithText("机内预览").performClick()
+        rule.onNodeWithText("完整显影").performClick()
         rule.onNodeWithText("更多设置").performScrollTo().performClick()
         rule.onNodeWithText("半尺寸显影").performScrollTo().assertIsDisplayed()
     }

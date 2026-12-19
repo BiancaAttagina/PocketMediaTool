@@ -377,3 +377,48 @@ Java_com_pocketmedia_tool_engine_RawNative_nativeErrorMessage(
         default: return env->NewStringUTF(libraw_strerror(code));
     }
 }
+
+// Display-referred RGB cube, red fastest. The input bitmap is an opaque RAW render.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pocketmedia_tool_engine_RawNative_nativeGrade(
+    JNIEnv* env, jobject, jobject bitmap, jfloatArray table, jint n, jint strength) {
+    AndroidBitmapInfo info{};
+    if (!bitmap || !table || n < 2 || n > 65 || strength < 0 || strength > 100 ||
+        env->GetArrayLength(table) != n*n*n*3 ||
+        AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
+    auto data = env->GetFloatArrayElements(table, nullptr);
+    if (!data) return JNI_FALSE;
+    void* ptr = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &ptr) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        env->ReleaseFloatArrayElements(table, data, JNI_ABORT);
+        return JNI_FALSE;
+    }
+    int idx[256];
+    float frac[256];
+    for (int i = 0; i < 256; i++) {
+        const float value = float(i*(n-1)) / 255.f;
+        idx[i] = std::min(int(value), n-2);
+        frac[i] = value - idx[i];
+    }
+    const float amount = strength * .01f;
+    const int dy = 3*n, dz = dy*n;
+    auto mix = [](float a, float b, float f) { return a + (b-a)*f; };
+    for (uint32_t y = 0; y < info.height; y++) {
+        auto pixel = static_cast<uint8_t*>(ptr) + size_t(y)*info.stride;
+        for (uint32_t x = 0; x < info.width; x++, pixel += 4) {
+            const auto base = data + idx[pixel[0]]*3 + idx[pixel[1]]*dy + idx[pixel[2]]*dz;
+            const float r = frac[pixel[0]], g = frac[pixel[1]], b = frac[pixel[2]];
+            for (int c = 0; c < 3; c++) {
+                auto plane = [&](const float* p) {
+                    return mix(mix(p[0],p[3],r),mix(p[dy],p[dy+3],r),g);
+                };
+                const float v = mix(plane(base+c),plane(base+c+dz),b);
+                pixel[c] = uint8_t(std::clamp(mix(pixel[c], v*255.f, amount),0.f,255.f)+.5f);
+            }
+        }
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    env->ReleaseFloatArrayElements(table, data, JNI_ABORT);
+    return JNI_TRUE;
+}
