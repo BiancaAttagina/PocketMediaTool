@@ -24,6 +24,15 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
+    @org.junit.After
+    fun resetSettings() {
+        // Robolectric can reuse the AndroidViewModel factory's Application across tests.
+        rule.runOnIdle {
+            val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[MainViewModel::class.java]
+            vm.preferences.edit().clear().commit()
+        }
+    }
+
     private fun shot(name: String) {
         rule.waitForIdle()
         val image = rule.runOnIdle { rule.activity.window.decorView.drawToBitmap() }
@@ -80,6 +89,23 @@ class ScreenTest {
     }
 
     @Test
+    fun updateFrom23KeepsTheStableChannel() {
+        val feed = org.json.JSONObject(
+            """{"tag_name":"v2.4.0","draft":false,"prerelease":false,
+                "assets":[{"name":"PocketMediaTool-v2.4.0-source.zip","size":400000},
+                {"name":"PocketMediaTool-v2.4.0.apk","size":59000000}]}"""
+        )
+        val tag = requireNotNull(releaseTag(feed))
+        assertTrue(shouldOffer(tag, 20300, true, null))
+        assertFalse(shouldOffer(tag, 20300, true, tag))
+        assertFalse(shouldOffer(tag, 20400, true, null))
+        assertEquals(
+            "https://github.com/BiancaAttagina/PocketMediaTool/releases/download/v2.4.0/PocketMediaTool-v2.4.0.apk",
+            apkUrl(tag),
+        )
+    }
+
+    @Test
     fun licensesAreAccessibleFromSettings() {
         rule.onNodeWithContentDescription("设置").performClick()
         rule.onNodeWithText("源代码与开源许可").performScrollTo().performClick()
@@ -102,37 +128,50 @@ class ScreenTest {
         rule.runOnIdle {
             vm.checkOnOpen { error("Disabled") }
             vm.setLaunchUpdates(true)
-            vm.checkOnOpen { "v2.3.0" }
+            vm.checkOnOpen { "v2.4.0" }
         }
         rule.onNodeWithText("下载 APK").assertIsDisplayed()
         rule.onNodeWithText("稍后").performClick()
-        rule.runOnIdle { org.junit.Assert.assertTrue(vm.presentRelease("v2.3.0", false)) }
+        rule.runOnIdle { org.junit.Assert.assertTrue(vm.presentRelease("v2.4.0", false)) }
         rule.onNodeWithText("跳过此版").performClick()
         rule.runOnIdle {
-            org.junit.Assert.assertFalse(vm.presentRelease("v2.3.0", false))
-            org.junit.Assert.assertTrue(vm.presentRelease("v2.3.0", true))
+            org.junit.Assert.assertFalse(vm.presentRelease("v2.4.0", false))
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.4.0", true))
             vm.dismissRelease()
-            org.junit.Assert.assertTrue(vm.presentRelease("v2.3.1", false))
+            org.junit.Assert.assertTrue(vm.presentRelease("v2.4.1", false))
         }
-        rule.onNodeWithText("正式版 v2.3.1 已发布").assertIsDisplayed()
+        rule.onNodeWithText("正式版 v2.4.1 已发布").assertIsDisplayed()
     }
 
     @Test
     fun mainFlow() {
         fun dock() {
-            for (t in listOf("照片", "RAW", "视频", "音频")) rule.onNodeWithText(t).assertIsDisplayed()
+            for (t in listOf("音频", "照片", "视频")) rule.onNodeWithText(t).assertIsDisplayed()
         }
         dock()
+        rule.onNodeWithText("音频").assertIsSelected()
+        rule.onNodeWithText("RAW").assertDoesNotExist()
+        rule.onNodeWithText("RAW 原片").assertDoesNotExist()
+        val tabPositions = listOf("音频", "照片", "视频").map {
+            rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.center.x
+        }
+        assertTrue(tabPositions.zipWithNext().all { (a, b) -> a < b })
         rule.onNodeWithText("照片").performClick()
         rule.onNodeWithText("压缩照片").assertIsDisplayed()
         rule.onNodeWithText("提取音频").assertDoesNotExist()
         shot("home")
-        rule.onNodeWithText("RAW").performClick()
+        val lastPhoto = rule.onNodeWithText("切分长图").fetchSemanticsNode().boundsInRoot
+        val raw = rule.onNodeWithText("RAW 原片").fetchSemanticsNode().boundsInRoot
+        assertTrue(lastPhoto.bottom <= raw.top)
+        rule.onNodeWithText("RAW 原片").performClick()
         dock()
+        rule.onNodeWithText("照片").assertIsSelected()
         rule.onNodeWithText("调整尺寸").assertDoesNotExist()
         rule.onNodeWithText("RAW 转换").assertIsDisplayed()
         rule.onNodeWithText("提取机内照片").assertIsDisplayed()
         shot("raw")
+        rule.onNodeWithText("返回照片").performClick()
+        rule.onNodeWithText("压缩照片").assertIsDisplayed()
         rule.onNodeWithText("视频").performClick()
         dock()
         rule.onNodeWithText("提取音频").performScrollTo().assertIsDisplayed()
@@ -144,7 +183,7 @@ class ScreenTest {
         rule.onNodeWithText("提取音频").assertDoesNotExist()
         rule.onNodeWithText("压缩音频").assertIsDisplayed()
         shot("audio")
-        rule.onNodeWithText("处理记录").performClick()
+        rule.onNodeWithText("处理历史").performClick()
         rule.onNodeWithText("暂无记录").assertExists()
         rule.onNodeWithContentDescription("返回").performClick()
         rule.onNodeWithText("音频").assertIsSelected()
@@ -164,8 +203,97 @@ class ScreenTest {
         shot("night")
         rule.onNodeWithText("照片").performClick()
         rule.onNodeWithText("切分长图").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("RAW").performClick()
+        rule.onNodeWithText("RAW 原片").performScrollTo().performClick()
         rule.onNodeWithText("提取机内照片").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun photoAndRawKeepSeparateSelectionsAndBackPaths() {
+        assertEquals(MediaTab.AUDIO, restoredTab(null))
+        assertEquals(MediaTab.IMAGE, restoredTab("RAW"))
+        assertEquals(MediaTab.VIDEO, restoredTab("VIDEO"))
+        val photo = SelectedFile(android.net.Uri.parse("content://test/a"), "a.jpg", 9300000, "image/jpeg")
+        val raw = photo.copy(uri = android.net.Uri.parse("content://test/b"), displayName = "b.ARW")
+        assertEquals(MediaTab.RAW, detect(raw))
+        rule.runOnIdle {
+            val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[MainViewModel::class.java]
+            vm.acceptFiles(MediaTab.IMAGE, Selection(listOf(photo), null), Operation.PHOTO_COMPRESS)
+            vm.draft.image = vm.draft.image.copy(quality = 79)
+            vm.back()
+            vm.acceptFiles(MediaTab.RAW, Selection(listOf(raw), null), Operation.RAW_DEVELOP)
+            vm.back()
+            assertEquals(MediaTab.RAW, vm.category)
+            assertEquals("IMAGE", vm.preferences.getString("category", null))
+            vm.back()
+            assertEquals(MediaTab.IMAGE, vm.category)
+            assertEquals(photo, vm.input!!.files.single())
+            vm.edit(Operation.PHOTO_COMPRESS)
+            assertEquals(79, vm.draft.image.quality)
+            vm.back()
+            vm.choose(MediaTab.RAW)
+            assertEquals(raw, vm.input!!.files.single())
+            vm.edit(Operation.RAW_EMBEDDED)
+            assertEquals(RawDecodeMode.EMBEDDED_FIRST, vm.draft.raw.decodeMode)
+            vm.back()
+            vm.clearFiles()
+            vm.back()
+            assertEquals(photo, vm.input!!.files.single())
+            vm.clearFiles()
+        }
+    }
+
+    @Test
+    fun orderMatchesProcessorEvenWithIdenticalTimestamps() {
+        val running = TaskRecord("a", "first", TaskStatus.RUNNING, createdAtMs = 100)
+        val b = running.copy(id = "b", status = TaskStatus.QUEUED)
+        val c = b.copy(id = "c")
+        val done = b.copy(id = "old", status = TaskStatus.SUCCESS)
+        val records = listOf(c, b, running, done)
+        assertEquals(listOf("a", "b", "c"), records.executionOrder().map { it.id })
+        assertEquals("前面还有 2 个任务", records.waitingLabel("c"))
+        assertEquals("前面还有 1 个任务", (records - running).waitingLabel("c"))
+        assertEquals("即将开始", listOf(c, done).waitingLabel("c"))
+    }
+
+    @Test
+    fun progressExplainsBackgroundAndOffersReturnWithoutCancelling() {
+        val vm = rule.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        }
+        val service = com.pocketmedia.tool.engine.TaskRunnerService
+        val file = SelectedFile(android.net.Uri.parse("content://test/a"), "a.wav", 12000, "audio/wav")
+        val task = Operation.AUDIO_COMPRESS.newDraft(listOf(file), null).request()
+        val next = Operation.AUDIO_FORMAT.newDraft(listOf(file), null).request()
+        try {
+            rule.runOnIdle {
+                assertTrue(service.enqueue(vm.context, task))
+                assertTrue(service.enqueue(vm.context, next))
+                vm.result(next.id, false)
+            }
+            rule.onNodeWithText("前面还有 1 个任务").assertIsDisplayed()
+            rule.onNodeWithText("轮到后会自动在后台处理").assertIsDisplayed()
+            rule.onNodeWithText("取消排队").performClick()
+            rule.onNodeWithText("保留任务").performClick()
+            rule.onNodeWithText("返回首页，添加任务").performClick()
+            rule.onNodeWithText("处理历史").assertIsDisplayed()
+            rule.runOnIdle {
+                assertEquals(2, vm.tasks.value.executionOrder().size)
+                assertEquals(Page.HOME, vm.page)
+            }
+            rule.onNodeWithText("处理历史").performClick()
+            rule.onNodeWithText("任务队列").assertIsDisplayed()
+            rule.onNodeWithText(next.title).performClick()
+            rule.onNodeWithText("取消排队").performClick()
+            rule.onNodeWithText("确认取消").performClick()
+            rule.onNodeWithText("已取消").assertIsDisplayed()
+            rule.runOnIdle { assertEquals(task.id, vm.tasks.value.executionOrder().single().id) }
+        } finally {
+            rule.runOnIdle {
+                service.cancelTask(vm.context, task.id)
+                service.cancelTask(vm.context, next.id)
+                service.clearFinished(vm.context)
+            }
+        }
     }
 
     @Test

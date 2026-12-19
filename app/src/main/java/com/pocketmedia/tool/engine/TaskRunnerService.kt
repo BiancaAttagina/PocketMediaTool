@@ -38,6 +38,8 @@ class TaskRunnerService : Service() {
         const val OPEN_TASKS = "com.pocketmedia.tool.TASKS"
         private const val CANCEL = "com.pocketmedia.tool.CANCEL"
         private val queue = ArrayDeque<MediaTaskRequest>()
+        val queueFull: Boolean
+            get() = queue.size >= 10
         private val originals = mutableMapOf<String, MediaTaskRequest>()
         private val _tasks = MutableStateFlow<List<TaskRecord>>(emptyList())
         val tasks: StateFlow<List<TaskRecord>> = _tasks.asStateFlow()
@@ -57,7 +59,7 @@ class TaskRunnerService : Service() {
         }
 
         fun enqueue(context: Context, request: MediaTaskRequest): Boolean {
-            if (queue.size >= 10) return false
+            if (queueFull) return false
             try {
                 context.startForegroundService(Intent(context, TaskRunnerService::class.java))
             } catch (_: RuntimeException) {

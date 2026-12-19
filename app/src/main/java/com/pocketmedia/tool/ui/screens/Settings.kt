@@ -136,13 +136,13 @@ fun Settings(vm: MainViewModel) {
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("先在底部选择照片、RAW、视频或音频。点对应操作选取文件，调好参数后点「导出」。视频一次一个，其他类型一次最多 100 个。")
-                    Text("任务可以在后台处理。系统中断后请重新选择文件。大小为估算目标，结果以任务记录为准。")
+                    Text("从「音频」「照片」「视频」选择操作，或先选文件再处理。视频一次一个，其他类型一次最多 100 个。")
+                    Text("提交后可以返回首页添加任务，或切换到其他应用。任务按顺序处理，点首页左上角「处理历史」可查看进度和结果。请勿强行停止应用，若系统中断任务需重新处理。")
                     Text(
                         "图片和 RAW 存在 Pictures/PocketMedia，视频在 Movies/PocketMedia，音频在 Music/PocketMedia。"
                     )
-                    Text("RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「提取机内照片」可直接使用相机写入的画面。")
-                    Text("建议至少预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
+                    Text("在「照片」底部打开「RAW 原片」。RAW 转换会参考机内照片调整亮度。拖动曝光滑杆可调节明暗，轻点 EV 数值归零。选择「提取机内照片」可直接使用相机写入的画面。")
+                    Text("目标大小是估算值。建议至少预留原文件大小两倍的空间。清空记录不会删除导出的文件。")
                 }
             },
             confirmButton = { TextButton({ help = false }) { Text("知道了") } },

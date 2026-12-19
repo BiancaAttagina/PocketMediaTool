@@ -13,6 +13,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -25,7 +28,7 @@ import java.util.*
 import kotlinx.coroutines.*
 
 @Composable
-private fun TaskSummary(t: TaskRecord, action: () -> Unit) {
+private fun TaskSummary(t: TaskRecord, waiting: String? = null, action: () -> Unit) {
     Surface(
         onClick = action,
         shape = panelShape,
@@ -69,12 +72,12 @@ private fun TaskSummary(t: TaskRecord, action: () -> Unit) {
                     Small(
                         if (output != null)
                             "已导出 ${Formatters.extension(output.name).uppercase(Locale.ROOT)} · ${Formatters.formatSize(output.sizeBytes)}"
-                        else t.stageMessage,
+                        else waiting ?: t.stageMessage,
                         lines = 2,
                     )
                 }
-                if (t.status == TaskStatus.RUNNING)
-                    Text("${(t.progress*100).toInt()}%", color = colors.primary)
+                if (t.status == TaskStatus.RUNNING && t.progress > 0f)
+                    Text(t.percent, color = colors.primary)
                 else
                     Small(
                         remember(t.createdAtMs) {
@@ -117,7 +120,7 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
         ) {
             Icon(Icons.Rounded.FolderOpen, null, Modifier.size(60.dp), tint = colors.primary)
             Heading("暂无记录", Modifier.padding(vertical = 14.dp))
-            Small("完成后可在这里查看结果或分享文件。")
+            Small("在这里查看处理进度、打开或分享已导出的文件。")
             Button(
                 { vm.navigate(Page.HOME) },
                 Modifier.padding(top = 24.dp).heightIn(min = 50.dp),
@@ -127,19 +130,38 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
         }
         return
     }
+    val active = tasks.executionOrder()
+    val completed = tasks.filterNot { it.active }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Small("最近 30 条", Modifier.weight(1f))
-                TextButton({ clear = true }, enabled = tasks.any { !it.active }) { Text("清空记录") }
+        if (active.isNotEmpty()) {
+            item("queue") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("任务队列", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    TextButton(vm::addAnother) { Text("返回首页，添加任务") }
+                }
+                Small("任务按添加顺序在后台处理，点开可查看进度或取消。")
+            }
+            items(active, key = { it.id }) { t ->
+                Spacer(Modifier.height(10.dp))
+                val waiting = if (t.status == TaskStatus.QUEUED) tasks.waitingLabel(t.id) else null
+                TaskSummary(t, waiting) { vm.result(t.id) }
             }
         }
-        items(tasks, key = { it.id }) { t ->
-            Spacer(Modifier.height(10.dp))
-            TaskSummary(t) { vm.result(t.id) }
+        if (completed.isNotEmpty()) {
+            item("finished") {
+                if (active.isNotEmpty()) Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Small("已结束 · 最近 30 条", Modifier.weight(1f))
+                    TextButton({ clear = true }) { Text("清空记录") }
+                }
+            }
+            items(completed, key = { it.id }) { t ->
+                Spacer(Modifier.height(10.dp))
+                TaskSummary(t) { vm.result(t.id) }
+            }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
@@ -162,7 +184,7 @@ fun TasksScreen(vm: MainViewModel, tasks: List<TaskRecord>) {
 }
 
 @Composable
-fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
+fun ResultScreen(vm: MainViewModel, t: TaskRecord?, tasks: List<TaskRecord>) {
     val scope = rememberCoroutineScope()
     val activity = androidx.compose.ui.platform.LocalContext.current
     fun present(files: List<OutputFileRecord>, share: Boolean) {
@@ -187,7 +209,7 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Heading("未找到这条记录")
             Spacer(Modifier.height(24.dp))
-            PrimaryAction("查看处理记录") { vm.navigate(Page.TASKS) }
+            PrimaryAction("查看处理历史") { vm.navigate(Page.TASKS) }
         }
         return
     }
@@ -207,7 +229,9 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
+        if (t.active) {
+            item("progress") { ProgressPanel(vm, t, tasks) }
+        } else item("outcome") {
             Column(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -240,19 +264,6 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (t.active) {
-                    Small(t.stageMessage)
-                    if (t.progress > 0) {
-                        LinearProgressIndicator(
-                            progress = { t.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Small("${(t.progress*100).toInt()}%")
-                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
-                    TextButton({ TaskRunnerService.cancelTask(vm.context, t.id) }) {
-                        Text("取消处理", color = colors.error)
-                    }
-                }
                 t.errorMessage?.let { Text(it, color = colors.error) }
                 if (t.warnings.isNotEmpty()) Small(t.warnings.joinToString("\n"))
                 if (t.status in listOf(TaskStatus.FAILED, TaskStatus.CANCELLED)) {
@@ -262,7 +273,7 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
                 }
             }
         }
-        if (t.outputs.isNotEmpty()) {
+        if (!t.active && t.outputs.isNotEmpty()) {
             item {
                 Panel {
                     if (t.inputSizeBytes > 0 && t.outputSizeBytes > 0 && finished) {
@@ -340,7 +351,7 @@ fun ResultScreen(vm: MainViewModel, t: TaskRecord?) {
                 }
             }
             item {
-                TextButton({ vm.navigate(Page.HOME) }, Modifier.fillMaxWidth()) { Text("继续处理") }
+                TextButton(vm::addAnother, Modifier.fillMaxWidth()) { Text("返回首页") }
             }
         }
     }
@@ -354,3 +365,99 @@ private fun OutputFileRecord.tab() =
         OutputKind.VIDEO -> MediaTab.VIDEO
         OutputKind.AUDIO -> MediaTab.AUDIO
     }
+
+@Composable
+internal fun ProgressPanel(vm: MainViewModel, t: TaskRecord, tasks: List<TaskRecord>) {
+    val queued = t.status == TaskStatus.QUEUED
+    val stopping = t.stageMessage == "正在停止…"
+    val waiting = tasks.count { it.status == TaskStatus.QUEUED }
+    val status =
+        when {
+            queued -> "等待处理"
+            stopping -> "正在停止"
+            else -> "正在处理"
+        }
+    var confirm by rememberSaveable(t.id) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                status,
+                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                fontSize = 27.sp,
+                lineHeight = 35.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (!queued && t.progress > 0f && !stopping)
+                Text(t.percent, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Panel {
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(t.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (queued) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.Schedule, null, Modifier.size(20.dp))
+                        Text(tasks.waitingLabel(t.id))
+                    }
+                } else {
+                    if (t.progress > 0f && !stopping)
+                        LinearProgressIndicator(
+                            progress = { t.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Small(t.stageMessage)
+                    if (t.outputs.isNotEmpty()) Small("已保存 ${t.outputs.size} 个文件")
+                    if (waiting > 0) Small("还有 $waiting 个任务排队中")
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                when {
+                    stopping -> "正在取消，可以先返回首页"
+                    queued -> "轮到后会自动在后台处理"
+                    else -> "任务会在后台继续"
+                },
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+            )
+            Text(
+                if (stopping) "其他任务不受影响。已保存的文件可在「处理历史」中查看。"
+                else "可以返回首页添加其他任务，也可以切换到其他应用。进度和结果都在首页的「处理历史」里。",
+                color = colors.onSurfaceVariant,
+                fontSize = 15.sp,
+                lineHeight = 23.sp,
+            )
+        }
+        PrimaryAction("返回首页，添加任务", action = vm::addAnother)
+        if (!stopping)
+            TextButton({ confirm = true }, Modifier.fillMaxWidth()) {
+                Text(if (queued) "取消排队" else "取消处理", color = colors.error)
+            }
+    }
+    if (confirm && !stopping)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Heading("取消这个任务？") },
+            text = { Text("只取消当前任务。原文件、已保存的文件和其他任务都会保留。") },
+            confirmButton = {
+                TextButton({
+                    confirm = false
+                    TaskRunnerService.cancelTask(vm.context, t.id)
+                }) { Text("确认取消", color = colors.error) }
+            },
+            dismissButton = { TextButton({ confirm = false }) { Text("保留任务") } },
+        )
+}

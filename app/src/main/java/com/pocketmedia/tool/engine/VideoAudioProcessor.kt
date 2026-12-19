@@ -808,7 +808,7 @@ class VideoAudioProcessor(
                 if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
                     onProgress(
                         0.05f + 0.85f * (progressHolder.progress / 100f),
-                        "硬件加速处理中 ${progressHolder.progress}%…",
+                        "硬件加速处理中…",
                     )
                 }
             }
@@ -844,10 +844,8 @@ class VideoAudioProcessor(
                             (stats.time / expectedDurationMs.toDouble())
                                 .coerceIn(0.0, 1.0)
                                 .toFloat()
-                        onProgress(
-                            startFrac + spanFrac * ratio,
-                            "$message (${(ratio * 100).roundToInt()}%)",
-                        )
+                        // Only show overall progress. Each pass starts its own ratio at zero.
+                        onProgress(startFrac + spanFrac * ratio, message)
                     }
                 },
             )

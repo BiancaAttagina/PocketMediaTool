@@ -52,22 +52,63 @@ internal fun apkUrl(tag: String): String {
     return "$RELEASES/download/$tag/PocketMediaTool-$tag.apk"
 }
 
+private inline fun <T> githubRequest(
+    url: String,
+    method: String,
+    read: (HttpsURLConnection) -> T,
+): T {
+    val connection = URL(url).openConnection() as HttpsURLConnection
+    try {
+        connection.requestMethod = method
+        connection.connectTimeout = 8000
+        connection.readTimeout = 10000
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.setRequestProperty("User-Agent", "PocketMediaTool")
+        return read(connection)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+// GitHub's anonymous API allowance is shared by clients on the same network.
+// Only use the canonical stable-release redirect and verify the matching APK exists.
+// Neither redirect is followed or used as a download URL.
+internal fun releaseFromPage(location: String?, checkApk: (String) -> Boolean): String? {
+    val prefix = "$RELEASES/tag/"
+    if (location == null || !location.startsWith(prefix)) return null
+    val tag = location.removePrefix(prefix)
+    if (versionCode(tag) == null) return null
+    return tag.takeIf { checkApk(apkUrl(it)) }
+}
+
+private fun checkReleasePage(): String? {
+    val target = githubRequest("$RELEASES/latest", "HEAD") {
+        check(it.responseCode == 302)
+        it.getHeaderField("Location")
+    }
+    return releaseFromPage(target) { apk ->
+        githubRequest(apk, "HEAD") {
+            when (it.responseCode) {
+                302 -> it.getHeaderField("Location")?.startsWith(
+                    "https://release-assets.githubusercontent.com/"
+                ) == true
+                404 -> false
+                else -> error("APK check failed")
+            }
+        }
+    }
+}
+
 suspend fun checkRelease(): String? =
     withContext(Dispatchers.IO) {
-        val connection =
-            URL("https://api.github.com/repos/BiancaAttagina/PocketMediaTool/releases/latest")
-                .openConnection() as HttpsURLConnection
-        try {
-            connection.connectTimeout = 8000
-            connection.readTimeout = 10000
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.setRequestProperty("User-Agent", "PocketMediaTool")
-            if (connection.responseCode == 404) return@withContext null
-            check(connection.responseCode == 200)
-            releaseTag(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
-        } finally {
-            connection.disconnect()
+        githubRequest("https://api.github.com/repos/BiancaAttagina/PocketMediaTool/releases/latest", "GET") {
+            when (val status = it.responseCode) {
+                200 -> releaseTag(JSONObject(it.inputStream.bufferedReader().use { r -> r.readText() }))
+                404 -> null
+                403, 429, in 500..599 -> checkReleasePage()
+                else -> error("GitHub returned $status")
+            }
         }
     }
 

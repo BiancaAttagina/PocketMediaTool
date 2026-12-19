@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -44,12 +46,12 @@ fun MediaDock(vm: MainViewModel) {
         ) {
             val mark by
                 animateFloatAsState(
-                    tools.indexOf(vm.category).toFloat(),
+                    homeTabs.indexOf(vm.category.homeTab).toFloat(),
                     animationSpec = tween(200),
                     label = "当前文件类型",
                 )
             val ink = colors.onSurface
-            val track = maxWidth / tools.size
+            val track = maxWidth / homeTabs.size
             Box(
                 Modifier.matchParentSize()
                     .offset { IntOffset((track * mark).roundToPx(), 0) }
@@ -58,8 +60,8 @@ fun MediaDock(vm: MainViewModel) {
                     .background(ink, CircleShape)
             )
             Row(Modifier.fillMaxWidth().selectableGroup()) {
-                tools.forEachIndexed { i, type ->
-                    val active = vm.category == type
+                homeTabs.forEachIndexed { i, type ->
+                    val active = vm.category.homeTab == type
                     val fg =
                         if (kotlin.math.abs(mark - i) < .5f) colors.surface
                         else colors.onSurfaceVariant
@@ -77,7 +79,6 @@ fun MediaDock(vm: MainViewModel) {
                         Icon(
                             when (type) {
                                 MediaTab.IMAGE -> Icons.Outlined.PhotoLibrary
-                                MediaTab.RAW -> Icons.Outlined.Camera
                                 MediaTab.VIDEO -> Icons.Outlined.Movie
                                 else -> Icons.Outlined.GraphicEq
                             },
@@ -106,22 +107,37 @@ fun Home(vm: MainViewModel, tasks: List<TaskRecord>, pick: (Operation?) -> Unit)
     val type = vm.category
     val selection = vm.input
     val items = operations(type)
+    val photos = type == MediaTab.IMAGE
+    val raw = type == MediaTab.RAW
+    val rows = items.size + if (photos) 1 else 0
+    val active = tasks.executionOrder()
+    val recent = tasks.find { it.id == vm.backgroundTask && !it.active }
+    val status = active.firstOrNull() ?: recent
+    LaunchedEffect(status?.id, status?.active) {
+        if (status != null && !status.active) {
+            kotlinx.coroutines.delay(9000)
+            vm.dismissCompletion(status.id)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.surface)) {
         val height = maxHeight
         val wide = maxWidth > 660.dp && maxWidth > maxHeight
         val compact = height < 610.dp
         val row =
             when {
-                compact && items.size >= 5 -> 60.dp
+                compact && rows >= 5 -> 60.dp
                 compact -> 65.dp
                 else -> 79.dp
             }
-        val active = tasks.filter { it.active }
-        val space = if (active.isNotEmpty()) 53.dp else 0.dp
+        // Leave room for larger text before letting the cover use the remaining height.
+        val lines = if (raw && maxWidth < 360.dp) 65.sp else 45.sp
+        val textHeight = with(LocalDensity.current) { lines.toDp() } + 16.dp
+        val menuHeight = maxOf(row, textHeight) * rows
+        val space = (if (status != null) 64.dp else 0.dp) + (if (raw) 48.dp else 0.dp)
         val heroH by
             animateDpAsState(
-                (height - row * items.size - space - 18.dp).coerceIn(
-                    if (compact) 175.dp else 220.dp,
+                (height - menuHeight - space - 18.dp).coerceIn(
+                    if (compact) 184.dp else 220.dp,
                     if (type == MediaTab.RAW) 436.dp else 366.dp,
                 ),
                 animationSpec = tween(200),
@@ -136,28 +152,20 @@ fun Home(vm: MainViewModel, tasks: List<TaskRecord>, pick: (Operation?) -> Unit)
                     )
                     .padding(horizontal = 22.dp)
             ) {
-                if (active.isNotEmpty()) {
-                    val task =
-                        active.firstOrNull { it.status == TaskStatus.RUNNING } ?: active.first()
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { vm.result(task.id) }
-                            .heightIn(min = 52.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (status != null) {
+                    TaskStrip(status, active.size) {
+                        if (active.size > 1) vm.navigate(Page.TASKS)
+                        else vm.result(status.id, history = false)
+                    }
+                }
+                if (raw) {
+                    TextButton(
+                        onClick = { vm.choose(MediaTab.IMAGE) },
+                        enabled = !vm.loading,
+                        contentPadding = PaddingValues(horizontal = 0.dp),
                     ) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(
-                            "处理中 · " + task.title,
-                            Modifier.weight(1f).padding(horizontal = 12.dp),
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${(task.progress*100).toInt()}%",
-                            fontSize = 14.sp,
-                            color = colors.primary,
-                        )
+                        Icon(Icons.Rounded.ChevronLeft, null, Modifier.size(22.dp))
+                        Text("返回照片", fontSize = 15.sp)
                     }
                 }
                 items.forEachIndexed { index, op ->
@@ -171,6 +179,16 @@ fun Home(vm: MainViewModel, tasks: List<TaskRecord>, pick: (Operation?) -> Unit)
                         if (selection == null) pick(op) else vm.edit(op)
                     }
                 }
+                if (photos) {
+                    HorizontalDivider(thickness = .7.dp, color = colors.outlineVariant)
+                    MenuRow(
+                        title = "RAW 原片",
+                        hint = "RAW 转换、提取机内照片",
+                        icon = Icons.Outlined.Camera,
+                        height = row,
+                        enabled = !vm.loading,
+                    ) { vm.choose(MediaTab.RAW) }
+                }
             }
         }
         if (wide) {
@@ -181,15 +199,14 @@ fun Home(vm: MainViewModel, tasks: List<TaskRecord>, pick: (Operation?) -> Unit)
                         .fillMaxHeight()
                         .background(colors.surface)
                         .statusBarsPadding()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(key(type) { rememberScrollState() }),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     menu()
                 }
             }
         } else {
-            val scroll = rememberScrollState()
-            LaunchedEffect(type) { scroll.scrollTo(0) }
+            val scroll = key(type) { rememberScrollState() }
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Box {
                     Cover(vm, Modifier.fillMaxWidth().height(heroH), tasks, pick, rounded = true)
@@ -278,9 +295,9 @@ private fun Cover(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(.46f),
-                        .35f to Color.Transparent,
-                        .55f to Color.Transparent,
-                        1f to Color.Black.copy(.78f),
+                        .35f to if (file == null) Color.Transparent else Color.Black.copy(.12f),
+                        .58f to if (file == null) Color.Transparent else Color.Black.copy(.5f),
+                        1f to Color.Black.copy(.82f),
                     )
                 )
         )
@@ -312,13 +329,10 @@ private fun Cover(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                FrostButton({ vm.navigate(Page.TASKS) }) {
-                    Icon(Icons.Rounded.History, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("处理记录", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    if (tasks.any { it.active })
-                        Text(" ${tasks.count{it.active}}", fontWeight = FontWeight.Bold)
+                HistoryButton(tasks.count { it.active }, Modifier.weight(1f, fill = false)) {
+                    vm.navigate(Page.TASKS)
                 }
+                Spacer(Modifier.width(8.dp))
                 FrostButton({ vm.navigate(Page.SETTINGS) }, true) {
                     Icon(Icons.Outlined.Settings, "设置", Modifier.size(21.dp))
                 }
@@ -420,6 +434,18 @@ fun ActionRow(op: Operation, height: Dp, enabled: Boolean = true, action: () -> 
             Operation.AUDIO_SPLIT,
             Operation.VIDEO_SPLIT -> Icons.Outlined.ViewWeek
         }
+    MenuRow(op.title, op.hint, icon, height, enabled, action)
+}
+
+@Composable
+private fun MenuRow(
+    title: String,
+    hint: String,
+    icon: ImageVector,
+    height: Dp,
+    enabled: Boolean,
+    action: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .clickable(enabled = enabled, role = Role.Button, onClick = action)
@@ -430,8 +456,96 @@ fun ActionRow(op: Operation, height: Dp, enabled: Boolean = true, action: () -> 
         Icon(icon, null, Modifier.size(29.dp))
         Spacer(Modifier.width(23.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(op.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp)
-            Small(op.hint)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp)
+            Small(hint)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HistoryButton(count: Int, modifier: Modifier, open: () -> Unit) {
+    val ink = Color(0xff141416)
+    Surface(
+        onClick = open,
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.White,
+        contentColor = ink,
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 15.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(Icons.Rounded.History, null, Modifier.size(23.dp))
+            Text(
+                "处理历史",
+                Modifier.weight(1f, fill = false),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+            )
+            if (count > 0) {
+                Text(
+                    count.toString(),
+                    Modifier.background(ink, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .clearAndSetSemantics { contentDescription = "有 $count 个未完成任务" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskStrip(task: TaskRecord, activeCount: Int, open: () -> Unit) {
+    val label = when (task.status) {
+        TaskStatus.RUNNING -> if (task.progress > 0f) "处理中  ${task.percent}" else "正在处理"
+        TaskStatus.QUEUED -> "等待处理"
+        TaskStatus.SUCCESS -> "已保存"
+        TaskStatus.PARTIAL -> "部分文件已保存"
+        TaskStatus.CANCELLED -> "已取消"
+        TaskStatus.FAILED -> "导出失败"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClick = open)
+            .heightIn(min = 64.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
+            if (task.status == TaskStatus.RUNNING && task.progress > 0f) {
+                CircularProgressIndicator(
+                    progress = { task.progress },
+                    modifier = Modifier.size(23.dp),
+                    strokeWidth = 3.dp,
+                    trackColor = colors.surfaceVariant,
+                )
+            } else if (task.active) {
+                CircularProgressIndicator(Modifier.size(23.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    if (task.status == TaskStatus.SUCCESS) Icons.Rounded.CheckCircle
+                    else Icons.Rounded.Info,
+                    null,
+                    tint = if (task.status == TaskStatus.FAILED) colors.error else colors.onSurface,
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                label + if (activeCount > 1) "  ·  ${activeCount - 1} 个排队中" else "",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Small(task.title, lines = 1)
         }
         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
     }

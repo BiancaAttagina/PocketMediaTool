@@ -21,7 +21,14 @@ enum class Page {
     RESULT,
 }
 
-val tools = listOf(MediaTab.IMAGE, MediaTab.RAW, MediaTab.VIDEO, MediaTab.AUDIO)
+val homeTabs = listOf(MediaTab.AUDIO, MediaTab.IMAGE, MediaTab.VIDEO)
+
+val MediaTab.homeTab: MediaTab
+    get() = if (this == MediaTab.RAW) MediaTab.IMAGE else this
+
+internal fun restoredTab(saved: String?): MediaTab =
+    MediaTab.entries.firstOrNull { it.name == saved }?.homeTab?.takeIf { it in homeTabs }
+        ?: MediaTab.AUDIO
 
 fun detect(file: SelectedFile): MediaTab? {
     val ext = Formatters.extension(file.displayName)
@@ -183,11 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var draft by mutableStateOf(Draft(Operation.PHOTO_FORMAT))
         private set
 
-    var category by
-        mutableStateOf(
-            tools.firstOrNull { it.name == preferences.getString("category", null) }
-                ?: MediaTab.IMAGE
-        )
+    var category by mutableStateOf(restoredTab(preferences.getString("category", null)))
         private set
 
     private val inputs = mutableStateMapOf<MediaTab, Selection>()
@@ -202,12 +205,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pickAction: Operation? = null
     var loading by mutableStateOf(false)
     var selectedTask by mutableStateOf<String?>(null)
+    var backgroundTask by mutableStateOf<String?>(null)
+        private set
     private var loadingJob: Job? = null
 
     fun choose(tab: MediaTab) {
-        if (loading || tab !in tools) return
+        if (loading || tab.homeTab !in homeTabs) return
         category = tab
-        preferences.edit().putString("category", tab.name).apply()
+        preferences.edit().putString("category", tab.homeTab.name).apply()
     }
 
     fun clearFiles() {
@@ -266,12 +271,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun navigate(to: Page) {
         loadingJob?.cancel()
         loading = false
+        if (to == Page.HOME) {
+            // Records are newest first. The last submitted job will finish last.
+            tasks.value.firstOrNull { it.active }?.let { backgroundTask = it.id }
+        }
+        if (to == Page.TASKS) backgroundTask = null
         selectedTask = null
         page = to
     }
 
+    fun addAnother() {
+        navigate(Page.HOME)
+        if (category == MediaTab.RAW) choose(MediaTab.IMAGE)
+    }
+
+    fun dismissCompletion(id: String) {
+        if (backgroundTask == id) backgroundTask = null
+    }
+
     fun result(id: String, history: Boolean = true) {
         navigate(Page.RESULT)
+        dismissCompletion(id)
         selectedTask = id
         fromHistory = history
     }
@@ -283,6 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loading = false
             }
             page == Page.RESULT && fromHistory -> navigate(Page.TASKS)
+            page == Page.HOME && category == MediaTab.RAW -> choose(MediaTab.IMAGE)
             page == Page.HOME -> clearFiles()
             else -> navigate(Page.HOME)
         }
@@ -315,8 +336,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             StorageHelper.querySelectedFile(context, it)
                         }
                     }
+                val firstType = detect(files.first())
                 val tool =
-                    expected ?: detect(files.first()) ?: return@launch say("无法识别类型，请先选照片、RAW、视频或音频")
+                    if (expected == MediaTab.IMAGE && op == null && firstType == MediaTab.RAW)
+                        MediaTab.RAW
+                    else expected ?: firstType ?: return@launch say("无法识别文件，请从首页选择对应类型")
                 if (
                     files.any {
                         val kind = detect(it)
@@ -324,10 +348,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             !(tool == MediaTab.RAW && kind == null && expected == MediaTab.RAW)
                     }
                 ) {
-                    val found = detect(files.first())
+                    val types = files.mapTo(mutableSetOf(), ::detect)
                     return@launch say(
-                        if (found != null && found != tool)
-                            "选中的是${found.title}，请切换到「${found.title}」"
+                        if (MediaTab.RAW in types && MediaTab.IMAGE in types)
+                            "普通照片和 RAW 原片请分开选择"
+                        else if (firstType == MediaTab.RAW && tool != MediaTab.RAW)
+                            "这是 RAW 原片，请打开「照片」底部的「RAW 原片」"
+                        else if (firstType != null && firstType != tool)
+                            "选中的是${firstType.title}，请切换到「${firstType.title}」"
                         else "请只选择同一类型的${tool.title}文件"
                     )
                 }
@@ -370,7 +398,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (draft.operation.trim && (draft.info?.durationMs ?: 100L) in 1L..99L)
             return say("截取片段至少需要 0.1 秒")
         val task = draft.request()
-        if (!TaskRunnerService.enqueue(context, task)) return say("无法启动任务，请检查队列或后台运行权限")
+        if (TaskRunnerService.queueFull) return say("等待队列已满，请稍后再添加任务")
+        if (!TaskRunnerService.enqueue(context, task)) return say("无法启动任务，请检查后台运行权限后重试")
         result(task.id, false)
     }
 

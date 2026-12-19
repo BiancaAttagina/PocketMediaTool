@@ -201,7 +201,8 @@ fun PocketMediaRoot(vm: MainViewModel) {
     }
     val edit = vm.page == Page.EDIT
     val home = vm.page == Page.HOME
-    BackHandler(!home || vm.loading || vm.input != null) { vm.back() }
+    val selected = tasks.firstOrNull { it.id == vm.selectedTask }
+    BackHandler(!home || vm.loading || vm.input != null || vm.category == MediaTab.RAW) { vm.back() }
     Scaffold(
         containerColor = colors.background,
         snackbarHost = { SnackbarHost(state) },
@@ -230,9 +231,10 @@ fun PocketMediaRoot(vm: MainViewModel) {
                             val action =
                                 if (d.operation.trim) "导出片段"
                                 else if (d.operation == Operation.VIDEO_EXTRACT) "提取" else "导出"
+                            val prefix = if (tasks.any { it.active }) "排队" else ""
                             PrimaryAction(
                                 if (vm.loading) "正在读取…"
-                                else "$action ${d.outputName}" + if (n > 1) "  ·  $n 个" else "",
+                                else "$prefix$action ${d.outputName}" + if (n > 1) "  ·  $n 个" else "",
                                 enabled = !vm.loading && n > 0,
                                 action = ::submit,
                             )
@@ -258,9 +260,9 @@ fun PocketMediaRoot(vm: MainViewModel) {
                 if (!home) {
                     val title =
                         when (vm.page) {
-                            Page.TASKS -> "处理记录"
+                            Page.TASKS -> "处理历史"
                             Page.SETTINGS -> "设置"
-                            Page.RESULT -> "导出结果"
+                            Page.RESULT -> if (selected?.active == true) "任务进度" else "导出结果"
                             else -> vm.draft.operation.title
                         }
                     Row(
@@ -290,7 +292,7 @@ fun PocketMediaRoot(vm: MainViewModel) {
                             }
                         } else if (vm.page == Page.RESULT && !vm.fromHistory) {
                             IconButton({ vm.navigate(Page.TASKS) }) {
-                                Icon(Icons.Rounded.History, "处理记录")
+                                Icon(Icons.Rounded.History, "处理历史")
                             }
                         } else Spacer(Modifier.width(48.dp))
                     }
@@ -299,7 +301,7 @@ fun PocketMediaRoot(vm: MainViewModel) {
                     Page.HOME -> Home(vm, tasks, ::pick)
                     Page.EDIT -> key(vm.draft) { Editor(vm) { pick(vm.draft.operation) } }
                     Page.TASKS -> TasksScreen(vm, tasks)
-                    Page.RESULT -> ResultScreen(vm, tasks.firstOrNull { it.id == vm.selectedTask })
+                    Page.RESULT -> ResultScreen(vm, selected, tasks)
                     Page.SETTINGS -> Settings(vm)
                 }
             }
